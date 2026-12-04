@@ -41,6 +41,9 @@ func (i *IDLog) Unique(key []byte) (unique bool) {
 			unique = true
 			expireDate := time.Now().Add(i.validity)
 			insertTimestamp, err := expireDate.GobEncode()
+			if err != nil {
+				panic(err)
+			}
 			err = i.db.Put(key, insertTimestamp, nil)
 			if err != nil {
 				panic(err)
@@ -69,7 +72,11 @@ func (i *IDLog) Expire() (count, deleted int) {
 		key := iter.Key()
 		err = timestamp.GobDecode(iter.Value())
 		if err != nil {
-			panic(err)
+			// A corrupt entry is useless, delete it rather than
+			// refusing to start.
+			i.db.Delete(key, nil)
+			deleted++
+			continue
 		}
 		if now.After(timestamp) {
 			i.db.Delete(key, nil)

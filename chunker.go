@@ -65,7 +65,7 @@ func (chunk *Chunk) Insert(messageid []byte, items []string) {
 		panic("Expiry duration not defined")
 	}
 	t := time.Now().Add(chunk.expireDays)
-	chunk.db.Put(
+	err := chunk.db.Put(
 		messageid,
 		[]byte(fmt.Sprintf(
 			"%s,%s",
@@ -74,6 +74,9 @@ func (chunk *Chunk) Insert(messageid []byte, items []string) {
 		)),
 		nil,
 	)
+	if err != nil {
+		log.Warnf("Could not insert MsgID: %x. %s", messageid, err)
+	}
 }
 
 // IsPopulated returns true if all elements of items are populated
@@ -142,7 +145,7 @@ func (chunk *Chunk) Assemble(filename string, items []string) (err error) {
 func (chunk *Chunk) Delete(messageid []byte) {
 	err := chunk.db.Delete(messageid, nil)
 	if err != nil {
-		log.Warnf("Could not delete MsgID: %s. %s", messageid, err)
+		log.Warnf("Could not delete MsgID: %x. %s", messageid, err)
 	}
 }
 
@@ -170,18 +173,22 @@ func (chunk *Chunk) DeleteItems(items []string) (deleted, failed int) {
 func (chunk *Chunk) Expire() (retained, deleted int) {
 	now := time.Now()
 	iter := chunk.db.NewIterator(nil, nil)
+	defer iter.Release()
 	for iter.Next() {
-		key := iter.Key()
+		// The iterator reuses its buffers, so take a copy of the key.
+		key := append([]byte(nil), iter.Key()...)
 		items := strings.Split(string(iter.Value()), ",")
 		stamp := items[0]
 		// Now we have the timestamp, strip it from the slice
-		copy(items, items[1:])
+		items = items[1:]
 		expire, err := time.Parse("20060102", stamp)
 		if err != nil {
 			log.Warnf("Could not parse timestamp: %s", err)
 			// If the timestamp is invalid, delete the record
 			chunk.DeleteItems(items)
 			chunk.Delete(key)
+			deleted++
+			continue
 		}
 		if expire.Before(now) {
 			chunk.DeleteItems(items)

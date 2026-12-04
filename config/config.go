@@ -172,9 +172,9 @@ func ParseFlags() *Flags {
 	// Subject header
 	flag.StringVar(&f.Subject, "subject", "", "Subject header")
 	flag.StringVar(&f.Subject, "s", "", "Subject header")
-	// Number of copies
-	flag.IntVar(&f.Copies, "copies", 2, "Number of copies")
-	flag.IntVar(&f.Copies, "c", 2, "Number of copies")
+	// Number of copies.  Zero means use the config file's num_copies.
+	flag.IntVar(&f.Copies, "copies", 0, "Number of copies (default: config num_copies)")
+	flag.IntVar(&f.Copies, "c", 0, "Number of copies (default: config num_copies)")
 	// Config file
 	flag.StringVar(&f.Config, "config", "", "Config file")
 	// Read STDIN
@@ -198,6 +198,8 @@ func ParseFlags() *Flags {
 	flag.BoolVar(&f.Refresh, "refresh", false, "Refresh remailer stats files")
 
 	flag.Parse()
+	// Positional arguments: [recipient] filename
+	f.Args = flag.Args()
 	return f
 }
 

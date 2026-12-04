@@ -25,6 +25,7 @@ func readMessage(filename string) []byte {
 		fmt.Fprintf(os.Stderr, "%s: Unable to open file\n", filename)
 		os.Exit(1)
 	}
+	defer f.Close()
 	msg, err := mail.ReadMessage(f)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s: Malformed mail message\n", filename)
@@ -114,34 +115,40 @@ func mixprep() {
 	if len(inChain) == 0 {
 		log.Fatal("empty input chain")
 	}
-	var cnum int // Chunk number
 	numc := int(math.Ceil(float64(plainLen) / float64(maxFragLength)))
+	if numc > 255 {
+		// Chunk numbers are encoded in a single byte
+		fmt.Fprintf(os.Stderr, "Message too large: %d chunks exceeds maximum of 255\n", numc)
+		os.Exit(1)
+	}
 	final.setNumChunks(numc)
-	var exitnode string // Address of exit node (for multiple copy chains)
+	// If no copies flag is specified, use the config file NUMCOPIES
+	copies := flag.Copies
+	if copies <= 0 {
+		copies = cfg.Stats.Numcopies
+	}
+	if copies < 1 {
+		copies = 1
+	}
+	if copies > maxCopies {
+		copies = maxCopies
+	}
+	// All copies of all chunks must share a common exit remailer, otherwise
+	// the chunks can't be reassembled and copies can't be deduplicated.
+	var exitnode string // Address of the selected exit node
 	var gotExit bool    // Flag to indicate an exit node has been selected
-	var firstByte int   // First byte of message slice
-	var lastByte int    // Last byte of message slice
 	// Fragments loop begins here
-	for cnum = 1; cnum <= numc; cnum++ {
+	for cnum := 1; cnum <= numc; cnum++ {
 		final.setChunkNum(cnum)
 		// First byte of message fragment
-		firstByte = (cnum - 1) * maxFragLength
-		lastByte = firstByte + maxFragLength
+		firstByte := (cnum - 1) * maxFragLength
+		lastByte := firstByte + maxFragLength
 		// Don't slice beyond the end of the message
 		if lastByte > plainLen {
 			lastByte = plainLen
 		}
-		gotExit = false
-		// If no copies flag is specified, use the config file NUMCOPIES
-		if flag.Copies == 0 {
-			flag.Copies = cfg.Stats.Numcopies
-		}
-		if flag.Copies > maxCopies {
-			// Limit copies to a maximum of 10
-			flag.Copies = maxCopies
-		}
 		// Copies loop begins here
-		for n := 0; n < flag.Copies; n++ {
+		for n := 0; n < copies; n++ {
 			if gotExit {
 				// Set the last node in the chain to the
 				// previously select exitnode
@@ -324,9 +331,9 @@ func timedURLFetch(url, filename string) {
 	}
 }
 
-// dummy is a simplified client function that sends dummy messages
-func dummy() {
-	var err error
+// dummy is a simplified client function that sends dummy messages.  It
+// returns true if a dummy was written to the pool.
+func dummy() bool {
 	plainMsg := []byte("I hope Len approves")
 	// Make a single hop chain with a random node
 	var inChain []string
@@ -338,18 +345,18 @@ func dummy() {
 	final := newSlotFinal()
 	// Override the default delivery method (255 = Dummy)
 	final.setDeliveryMethod(255)
-	var chain []string
-	chain, err = makeChain(inChain)
-	if len(chain) == 0 {
-		log.Warn("There are no known remailers. Unable to send dummy.")
-		return
-	}
-	sendTo := chain[0]
+	chain, err := makeChain(inChain)
 	if err != nil {
 		log.Warnf("Dummy creation failed: %s", err)
-		return
+		return false
 	}
+	if len(chain) == 0 {
+		log.Warn("There are no known remailers. Unable to send dummy.")
+		return false
+	}
+	sendTo := chain[0]
 	log.Tracef("Sending dummy through: %s.", strings.Join(chain, ","))
 	yamnMsg := encodeMsg(plainMsg, chain, *final)
 	writeMessageToPool(sendTo, yamnMsg)
+	return true
 }

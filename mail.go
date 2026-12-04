@@ -21,8 +21,10 @@ func assemble(msg mail.Message) []byte {
 		if strings.HasPrefix(h, "Yamn-") {
 			log.Errorf("Ignoring internal mail header in assemble phase: %s", h)
 		} else {
-			buf.WriteString(h + ": " + msg.Header.Get(h) + "\n")
-			//fmt.Printf("%s: %s\n", h, msg.Header.Get(h))
+			// Write every instance of repeated headers, not just the first
+			for _, v := range msg.Header[h] {
+				buf.WriteString(h + ": " + v + "\n")
+			}
 		}
 	}
 	buf.WriteString("\n")
@@ -187,6 +189,8 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 		pooledDate, err = time.Parse(shortdate, pooledHeader)
 		if err != nil {
 			log.Errorf("%s: Failed to parse Yamn-Pooled-Date: %s", filename, err)
+			// An unparseable date will never become parseable.
+			delFlag = true
 			return
 		}
 		age := daysAgo(pooledDate)
@@ -270,29 +274,18 @@ func mailBytes(payload []byte, sendTo []string) (err error) {
 
 // Pipe mail to an external command (E.g. sendmail -t)
 func execSend(payload []byte, execCmd string) (err error) {
-	sendmail := new(exec.Cmd)
-	sendmail.Args = strings.Fields(execCmd)
-	sendmail.Path = sendmail.Args[0]
-
-	stdin, err := sendmail.StdinPipe()
-	if err != nil {
-		log.Errorf("%s: %s", execCmd, err)
-		return
+	args := strings.Fields(execCmd)
+	if len(args) == 0 {
+		return fmt.Errorf("mail pipe command is empty")
 	}
-	defer stdin.Close()
+	// exec.Command performs a PATH lookup, so "sendmail -t" works without a
+	// fully qualified path.
+	sendmail := exec.Command(args[0], args[1:]...)
+	sendmail.Stdin = bytes.NewReader(payload)
 	sendmail.Stdout = os.Stdout
 	sendmail.Stderr = os.Stderr
-	err = sendmail.Start()
-	if err != nil {
+	if err = sendmail.Run(); err != nil {
 		log.Errorf("%s: %s", execCmd, err)
-		return
-	}
-	stdin.Write(payload)
-	stdin.Close()
-	err = sendmail.Wait()
-	if err != nil {
-		log.Errorf("%s: %s", execCmd, err)
-		return
 	}
 	return
 }
@@ -329,14 +322,17 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 	}
 	serverAddr := net.JoinHostPort(relay, port)
 
-	conn, err := net.Dial("tcp", serverAddr)
+	conn, err := net.DialTimeout("tcp", serverAddr, 60*time.Second)
 	if err != nil {
 		log.Warnf("Dial Error: Server=%s, Error=%s", serverAddr, err)
 		return
 	}
+	// Don't let a stalled MTA hang the pool forever.
+	conn.SetDeadline(time.Now().Add(5 * time.Minute))
 
 	client, err := smtp.NewClient(conn, relay)
 	if err != nil {
+		conn.Close()
 		log.Warnf(
 			"SMTP Connection Error: Server=%s, Error=%s",
 			serverAddr,
@@ -344,6 +340,8 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 		)
 		return
 	}
+	// Close is a no-op after a successful Quit.
+	defer client.Close()
 	// Test if the remote MTA supports STARTTLS
 	ok, _ := client.Extension("STARTTLS")
 	if ok && cfg.Mail.UseTLS {
@@ -413,7 +411,13 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 
 	}
 
-	client.Quit()
+	err = client.Quit()
+	if err != nil {
+		// The message has been accepted at this point; a failed QUIT
+		// shouldn't cause it to be resent.
+		log.Tracef("SMTP QUIT failed: %s", err)
+		err = nil
+	}
 	return
 }
 

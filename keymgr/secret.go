@@ -381,11 +381,11 @@ func (s *Secring) Purge() (active, expiring, expired, purged int) {
 		keydata := "-----Begin Mixmaster Secret Key-----\n"
 		keydata += fmt.Sprintf(
 			"Created: %s\n",
-			m.from.Format(date_format),
+			m.from.UTC().Format(date_format),
 		)
 		keydata += fmt.Sprintf(
 			"Expires: %s\n",
-			m.until.Format(date_format),
+			m.until.UTC().Format(date_format),
 		)
 		keydata += hex.EncodeToString(m.keyid) + "\n"
 		keydata += hex.EncodeToString(m.sk) + "\n"
@@ -448,7 +448,7 @@ func (s *Secring) ImportSecring() (err error) {
 			}
 		case 1:
 			// Valid-from date
-			if line[:9] == "Created: " {
+			if strings.HasPrefix(line, "Created: ") {
 				valid, err = time.Parse(date_format, line[9:])
 				if err != nil {
 					fmt.Fprintln(
@@ -479,7 +479,7 @@ func (s *Secring) ImportSecring() (err error) {
 			key_phase = 2
 		case 2:
 			// Expire date
-			if line[:9] == "Expires: " {
+			if strings.HasPrefix(line, "Expires: ") {
 				expire, err = time.Parse(date_format, line[9:])
 				if err != nil {
 					fmt.Fprintln(
@@ -528,6 +528,7 @@ func (s *Secring) ImportSecring() (err error) {
 				// Non hex Private key
 				fmt.Fprintln(os.Stderr, err)
 				key_phase = 0
+				continue
 			}
 			if len(skdata) != 32 {
 				fmt.Fprintln(os.Stderr, "Incorrect key length")

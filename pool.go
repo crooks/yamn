@@ -21,15 +21,18 @@ import (
 // serverPoolOutboundSend is intended to be run concurrently with the server
 // daemon.  It sends messages from the pool at timed intervals.
 func serverPoolOutboundSend() {
-	if cfg.Pool.Loop < 120 {
+	// Use a local copy rather than mutating the shared config from a
+	// goroutine.
+	loop := cfg.Pool.Loop
+	if loop < 120 {
 		log.Warnf(
 			"Pool loop of %d Seconds is too short. "+
 				"Adjusting to minimum of 120 Seconds.",
-			cfg.Pool.Loop,
+			loop,
 		)
-		cfg.Pool.Loop = 120
+		loop = 120
 	}
-	sleepFor := time.Duration(cfg.Pool.Loop) * time.Second
+	sleepFor := time.Duration(loop) * time.Second
 	for {
 		// Read dynamic mix of outbound files from the Pool
 		// filenames = dynamicMix()

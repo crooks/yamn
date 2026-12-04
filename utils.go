@@ -121,24 +121,27 @@ func fileTime(filename string) (t time.Time, err error) {
 }
 
 // httpGet retrieves url and stores it in filename
-func httpGet(url, filename string) (err error) {
-	res, err := http.Get(url)
+func httpGet(url, filename string) error {
+	client := &http.Client{Timeout: 60 * time.Second}
+	res, err := client.Get(url)
 	if err != nil {
-		return
-	}
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		err = fmt.Errorf("%s: %s", url, res.Status)
 		return err
 	}
-	content, err := ioutil.ReadAll(res.Body)
-	if err != nil {
-		return
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return fmt.Errorf("%s: %s", url, res.Status)
 	}
-	err = ioutil.WriteFile(filename, content, 0644)
+	content, err := io.ReadAll(res.Body)
 	if err != nil {
-		return
+		return err
 	}
-	return
+	// Write to a temporary file and rename it so that a partial download
+	// never replaces a good keyring or stats file.
+	tmp := filename + ".tmp"
+	if err = os.WriteFile(tmp, content, 0644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filename)
 }
 
 // isPath returns True if a given file or directory exists

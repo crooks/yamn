@@ -14,7 +14,7 @@ func TestFlags(t *testing.T) {
 		t.Errorf("Expected Client to contain \"%v\" but got \"%v\".", expectedClient, f.Client)
 	}
 	if f.Copies != expectedCopies {
-		t.Errorf("Expected Client to contain \"%v\" but got \"%v\".", expectedCopies, f.Copies)
+		t.Errorf("Expected Copies to contain \"%v\" but got \"%v\".", expectedCopies, f.Copies)
 	}
 }
 

@@ -427,8 +427,9 @@ func decodeV2(d *decMessage, slotDataBytes []byte) (err error) {
 			stats.outYamn++
 			// Decide if we want to inject a dummy
 			if !flag.NoDummy && crandom.Dice() < 55 {
-				dummy()
-				stats.outDummy++
+				if dummy() {
+					stats.outDummy++
+				}
 			}
 		} // End of local or remote delivery
 	} else if slotData.getPacketType() == 1 {
@@ -574,11 +575,11 @@ func randhop(plainMsg []byte) {
 		log.Warn(err)
 		return
 	}
-	sendTo := chain[0]
 	if len(chain) != 1 {
 		err = fmt.Errorf("randhop chain must be single hop.  Got=%d", len(chain))
 		panic(err)
 	}
+	sendTo := chain[0]
 	log.Tracef("Performing a random hop to Exit Remailer: %s.", chain[0])
 	yamnMsg := encodeMsg(plainMsg, chain, *final)
 	writeMessageToPool(sendTo, yamnMsg)

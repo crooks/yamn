@@ -71,7 +71,8 @@ func (p *Pubring) UseExpired() {
 func (p *Pubring) KeyRefresh() bool {
 	stat, err := os.Stat(p.pubringFile)
 	if err != nil {
-		panic(err)
+		// No pubring file means nothing to refresh from
+		return false
 	}
 	return stat.ModTime().After(p.keysImported)
 }
@@ -170,6 +171,7 @@ func (p *Pubring) ImportStats() (err error) {
 	if err != nil {
 		return
 	}
+	defer f.Close()
 	scanner := bufio.NewScanner(f)
 	var remName string //Remailer name in stats
 	var remAddr string //Remailer address from xref
@@ -215,7 +217,7 @@ func (p *Pubring) ImportStats() (err error) {
 			} else if len(elements) != 5 {
 				fmt.Fprintf(
 					os.Stderr,
-					"Invalid stats line.  Expected 7 elements, got %d\n",
+					"Invalid stats line.  Expected 5 elements, got %d\n",
 					len(elements),
 				)
 				continue
@@ -228,6 +230,10 @@ func (p *Pubring) ImportStats() (err error) {
 			}
 			// Element 2 is Latency in the format (hrs:mins)
 			lat = strings.Split(elements[2], ":")
+			if len(lat) != 2 {
+				fmt.Fprintf(os.Stderr, "%s: Invalid latency format\n", remName)
+				continue
+			}
 			if lat[0] == "" {
 				lathrs = 0
 			} else {
@@ -294,6 +300,7 @@ func Headers(filename string) (headers []string, err error) {
 	if err != nil {
 		return
 	}
+	defer f.Close()
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -311,6 +318,7 @@ func (p *Pubring) ImportPubring() (err error) {
 	if err != nil {
 		return
 	}
+	defer f.Close()
 	scanner := bufio.NewScanner(f)
 	var elements []string
 	var num_elements int
