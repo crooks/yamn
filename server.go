@@ -331,6 +331,14 @@ func createDirs() {
 // decodeMsg is the actual YAMN message decoder.  It's output is always a
 // pooled file, either in the Inbound or Outbound queue.
 func decodeMsg(rawMsg []byte, secret *keymgr.Secring) (err error) {
+	// Messages arrive from untrusted sources.  Any panic during decoding
+	// must not take down the remailer (and leave the message in the
+	// Maildir to crash it again on restart).
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic during message decode: %v", r)
+		}
+	}()
 
 	// At this point, rawMsg should always be messageBytes in length
 	err = lenCheck(len(rawMsg), messageBytes)
@@ -431,6 +439,9 @@ func decodeV2(d *decMessage, slotDataBytes []byte) (err error) {
 			stats.inDummy++
 			return
 		}
+		if err = final.validate(); err != nil {
+			return
+		}
 		// Decrypt the payload body
 		// This could be done under Delivery Method 0 but, future
 		// delivery methods (other than dummies) will require a
@@ -498,6 +509,15 @@ func smtpMethod(plain []byte, final *slotFinal) {
 	)
 	// Fetch the chunks info from the DB for the given message ID
 	chunks := ChunkDb.Get(final.getMessageID(), final.getNumChunks())
+	if len(chunks) != final.getNumChunks() {
+		log.Warnf(
+			"Chunk count mismatch for MsgID %x: DB=%d, Packet=%d",
+			final.getMessageID(),
+			len(chunks),
+			final.getNumChunks(),
+		)
+		return
+	}
 	// This saves losts of -1's as slices start at 0 and chunks at 1
 	cslot := final.getChunkNum() - 1
 	// Test that the slot for this chunk is empty

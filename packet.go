@@ -476,6 +476,21 @@ func (f *slotFinal) encode() []byte {
 	return buf.Bytes()
 }
 
+// validate checks the attacker-controllable fields of a decoded Final slot
+// are within bounds before they're used to slice buffers or index chunks.
+func (f *slotFinal) validate() error {
+	if f.bodyBytes < 0 || f.bodyBytes > bodyBytes {
+		return fmt.Errorf("invalid body length %d (max %d)", f.bodyBytes, bodyBytes)
+	}
+	if f.numChunks == 0 {
+		return errors.New("invalid number of chunks: 0")
+	}
+	if f.chunkNum == 0 || f.chunkNum > f.numChunks {
+		return fmt.Errorf("invalid chunk number %d of %d", f.chunkNum, f.numChunks)
+	}
+	return nil
+}
+
 func decodeFinal(b []byte) *slotFinal {
 	err := lenCheck(len(b), encDataBytes)
 	if err != nil {

@@ -67,11 +67,8 @@ func RandInts(n int) (m []int) {
 	m = make([]int, n)
 	var j int
 	for i := 0; i < n; i++ {
-		if i == 0 {
-			j = 0
-		} else {
-			j = r.Intn(i)
-		}
+		// Inside-out Fisher-Yates: j must be in the range [0, i]
+		j = r.Intn(i + 1)
 		m[i] = m[j]
 		m[j] = i
 	}
@@ -80,10 +77,12 @@ func RandInts(n int) (m []int) {
 
 // Shuffle performs an inline Fisher-Yates Shuffle of a string slice
 func Shuffle(slice []string) {
+	// Swapping each element with any random position (the naive shuffle)
+	// produces a biased permutation.  Fisher-Yates swaps with a position in
+	// [0, i] only.
 	r := rand.New(newCryptoRandSource())
-	sliceLen := len(slice)
-	for i := range slice {
-		j := r.Intn(sliceLen)
+	for i := len(slice) - 1; i > 0; i-- {
+		j := r.Intn(i + 1)
 		slice[i], slice[j] = slice[j], slice[i]
 	}
 }

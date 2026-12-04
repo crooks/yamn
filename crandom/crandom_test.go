@@ -121,3 +121,25 @@ func TestRandBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestShuffleUniform checks every element can land in every position with
+// roughly equal frequency.  The naive shuffle fails this for small slices.
+func TestShuffleUniform(t *testing.T) {
+	const runs = 60000
+	counts := make(map[string]int)
+	for i := 0; i < runs; i++ {
+		s := []string{"a", "b", "c"}
+		Shuffle(s)
+		counts[s[0]+s[1]+s[2]]++
+	}
+	if len(counts) != 6 {
+		t.Fatalf("Expected 6 permutations, got %d", len(counts))
+	}
+	expected := runs / 6
+	for perm, c := range counts {
+		// The naive shuffle skews some permutations by ~33%; allow 10%.
+		if c < expected*9/10 || c > expected*11/10 {
+			t.Errorf("Permutation %s occurred %d times, expected ~%d", perm, c, expected)
+		}
+	}
+}

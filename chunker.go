@@ -119,6 +119,9 @@ func (chunk *Chunk) Assemble(filename string, items []string) (err error) {
 	defer f.Close()
 	var content []byte
 	for _, c := range items {
+		if c == "" {
+			continue
+		}
 		infile := path.Join(cfg.Files.Pooldir, c)
 		content, err = ioutil.ReadFile(infile)
 		if err != nil {
@@ -146,6 +149,11 @@ func (chunk *Chunk) Delete(messageid []byte) {
 // DeleteItems removes all the filename defined in items
 func (chunk *Chunk) DeleteItems(items []string) (deleted, failed int) {
 	for _, file := range items {
+		if file == "" {
+			// Unpopulated chunk slot.  Joining it would yield the
+			// Pooldir itself.
+			continue
+		}
 		fqfn := path.Join(cfg.Files.Pooldir, file)
 		err := os.Remove(fqfn)
 		if err != nil {

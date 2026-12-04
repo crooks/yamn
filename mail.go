@@ -312,6 +312,7 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 		If it succeeds, the email will be sent directly to the
 		recipient MX.
 	*/
+	directMX := false
 	if cfg.Mail.MXRelay && len(sendTo) == 1 {
 		log.Tracef("DNS lookup of MX record for %s.", sendTo[0])
 		mx, err := mxLookup(sendTo[0])
@@ -323,6 +324,7 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 			)
 			relay = mx
 			port = "25"
+			directMX = true
 		}
 	}
 	serverAddr := net.JoinHostPort(relay, port)
@@ -355,9 +357,10 @@ func smtpRelay(payload []byte, sendTo []string) (err error) {
 		}
 	}
 	// If AUTH is supported and a UserID and Password are configured, try to
-	// authenticate to the remote MTA.
+	// authenticate to the remote MTA.  Credentials belong to the configured
+	// relay and must never be offered to a recipient's MX.
 	ok, _ = client.Extension("AUTH")
-	if ok && cfg.Mail.Username != "" && cfg.Mail.Password != "" {
+	if ok && !directMX && cfg.Mail.Username != "" && cfg.Mail.Password != "" {
 		auth := smtp.PlainAuth(
 			"",
 			cfg.Mail.Username,
