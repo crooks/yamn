@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	//"github.com/codahale/blake2"
 	"github.com/Masterminds/log-go"
 	"github.com/crooks/yamn/crandom"
 	"github.com/crooks/yamn/keymgr"
@@ -205,7 +204,6 @@ func processMail(secret *keymgr.Secring) (err error) {
 			continue
 		}
 		// It's not a remailer-foo request so assume a remailer message
-		var mailMsg *mail.Message
 		mailMsg, err := dir.Message(key)
 		if err != nil {
 			log.Warnf(
@@ -249,8 +247,7 @@ func processInpool(prefix string, secret *keymgr.Secring) {
 	processed := 0
 	for _, f := range poolFiles {
 		filename := path.Join(cfg.Files.Pooldir, f)
-		msg := make([]byte, messageBytes)
-		msg, err = os.ReadFile(filename)
+		msg, err := os.ReadFile(filename)
 		if err != nil {
 			log.Warnf("Failed to read %s from pool: %s", f, err)
 			continue

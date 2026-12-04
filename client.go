@@ -4,7 +4,7 @@ package main
 
 import (
 	"fmt"
-	"io/ioutil"
+	"io"
 	"math"
 	"net/mail"
 	"os"
@@ -14,12 +14,10 @@ import (
 	"github.com/Masterminds/log-go"
 	"github.com/crooks/yamn/crandom"
 	"github.com/crooks/yamn/keymgr"
-	//"github.com/codahale/blake2"
 )
 
 // readMessage tries to read a file containing the plaintext to be sent
 func readMessage(filename string) []byte {
-	var err error
 	f, err := os.Open(filename)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s: Unable to open file\n", filename)
@@ -61,7 +59,7 @@ func mixprep() {
 	final := newSlotFinal()
 	if len(flag.Args) == 0 {
 		//fmt.Println("Enter message, complete with headers.  Ctrl-D to finish")
-		plain, err = ioutil.ReadAll(os.Stdin)
+		plain, err = io.ReadAll(os.Stdin)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -309,25 +307,17 @@ func injectDummy() {
 // TimedURLFetch attempts to read a url into a file if the file is more
 // than an hour old or doesn't exist.
 func timedURLFetch(url, filename string) {
-	var err error
-	var stamp time.Time
-	var doFetch bool
-	if cfg.Urls.Fetch {
-		stamp, err = fileTime(filename)
-		if err != nil {
-			doFetch = true
-		} else if time.Since(stamp) > time.Hour {
-			doFetch = true
-		} else {
-			doFetch = false
-		}
-		if doFetch {
-			log.Infof("Fetching %s and storing in %s", url, filename)
-			err = httpGet(url, filename)
-			if err != nil {
-				log.Warn(err)
-			}
-		}
+	if !cfg.Urls.Fetch {
+		return
+	}
+	stamp, err := fileTime(filename)
+	if err == nil && time.Since(stamp) <= time.Hour {
+		// File is fresh enough
+		return
+	}
+	log.Infof("Fetching %s and storing in %s", url, filename)
+	if err = httpGet(url, filename); err != nil {
+		log.Warn(err)
 	}
 }
 

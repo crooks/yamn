@@ -3,7 +3,6 @@ package config
 import (
 	"flag"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path"
 
@@ -114,7 +113,6 @@ type Flags struct {
 //
 //	See: https://github.com/golang/go/issues/46869
 func GetCfg() (*Flags, *Config) {
-	var err error
 	f := ParseFlags()
 	// Some config defaults are derived from flags so ParseConfig is a flags method
 	c, err := f.ParseConfig()
@@ -132,19 +130,12 @@ func (c *Config) WriteConfig(filename string) error {
 	if err != nil {
 		return err
 	}
-	err = ioutil.WriteFile(filename, data, 0644)
-	if err != nil {
-		return err
-	}
-	return nil
+	return os.WriteFile(filename, data, 0644)
 }
 
+// Debug returns the YAML representation of the active config.
 func (c *Config) Debug() ([]byte, error) {
-	data, err := yaml.Marshal(c)
-	if err != nil {
-		return nil, err
-	}
-	return data, err
+	return yaml.Marshal(c)
 }
 
 func ParseFlags() *Flags {
@@ -205,14 +196,13 @@ func ParseFlags() *Flags {
 
 // findConfig attempts to locate a yamn config file
 func (f *Flags) findConfig() (string, error) {
-	var err error
 	var cfgFile string
 	// if a --config flag was passed, try that as the highest priority
-	if _, err = os.Stat(f.Config); err == nil {
+	if _, err := os.Stat(f.Config); err == nil {
 		return f.Config, nil
 	}
 	// Does the environment variable YAMNCFG point to a valid file?
-	if _, err = os.Stat(os.Getenv("YAMNCFG")); err == nil {
+	if _, err := os.Stat(os.Getenv("YAMNCFG")); err == nil {
 		return os.Getenv("YAMNCFG"), nil
 	}
 	// Is there a yamn.yml in the PWD?
@@ -225,7 +215,7 @@ func (f *Flags) findConfig() (string, error) {
 	}
 	// Is there a yamn.yml file in the dir flag directory
 	cfgFile = path.Join(f.Dir, "yamn.yml")
-	if _, err = os.Stat(cfgFile); err == nil {
+	if _, err := os.Stat(cfgFile); err == nil {
 		return cfgFile, nil
 	}
 	// Look for a yamn.yml in the user's homedir
@@ -238,7 +228,7 @@ func (f *Flags) findConfig() (string, error) {
 	}
 	// Last gasp: Try /etc/yamn.yml.
 	cfgFile = "/etc/yamn.yml"
-	if _, err = os.Stat(cfgFile); err == nil {
+	if _, err := os.Stat(cfgFile); err == nil {
 		return cfgFile, nil
 	}
 	// Return an error to indicate no config file has been found
@@ -322,7 +312,7 @@ func (f *Flags) ParseConfig() (*Config, error) {
 			return nil, err
 		}
 		// Unmarshal the content of the YAML config file over the existing struct instance
-		err = yaml.Unmarshal(yamlBytes, &c)
+		err = yaml.Unmarshal(yamlBytes, c)
 		if err != nil {
 			return nil, err
 		}

@@ -426,7 +426,6 @@ func (s *Secring) ImportSecring() (err error) {
 	var expire time.Time
 	var sec *secret
 	now := time.Now().UTC()
-	nextMidnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC)
 	key_phase := 0
 	/* Key phases are:
 	0 Expecting Begin cutmark
@@ -496,9 +495,6 @@ func (s *Secring) ImportSecring() (err error) {
 				)
 				key_phase = 0
 				continue
-			}
-			if expire.Before(nextMidnight) {
-				// Key has expired (but we don't care)
 			}
 			sec.until = expire
 			key_phase = 3

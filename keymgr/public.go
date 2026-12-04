@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
-	"github.com/dchest/blake2s"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dchest/blake2s"
 )
 
 const (

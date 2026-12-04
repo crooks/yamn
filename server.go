@@ -5,7 +5,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/crooks/yamn/idlog"
 	"github.com/crooks/yamn/keymgr"
 	"github.com/crooks/yamn/quickmail"
-	//"github.com/codahale/blake2"
 )
 
 // Start the server process.  If run with --daemon, this will loop forever.
@@ -271,60 +269,19 @@ func nagOperator() {
 }
 
 func createDirs() {
-	var err error
-	err = os.MkdirAll(cfg.Files.IDlog, 0700)
-	if err != nil {
-		log.Errorf(
-			"Failed to create %s. %s",
-			cfg.Files.IDlog,
-			err,
-		)
-		os.Exit(1)
+	dirs := []string{
+		cfg.Files.IDlog,
+		cfg.Files.Pooldir,
+		cfg.Files.ChunkDB,
+		path.Join(cfg.Files.Maildir, "new"),
+		path.Join(cfg.Files.Maildir, "cur"),
+		path.Join(cfg.Files.Maildir, "tmp"),
 	}
-	err = os.MkdirAll(cfg.Files.Pooldir, 0700)
-	if err != nil {
-		log.Errorf(
-			"Failed to create %s. %s",
-			cfg.Files.Pooldir,
-			err,
-		)
-		os.Exit(1)
-	}
-	err = os.MkdirAll(cfg.Files.ChunkDB, 0700)
-	if err != nil {
-		log.Errorf(
-			"Failed to create %s. %s",
-			cfg.Files.ChunkDB,
-			err,
-		)
-		os.Exit(1)
-	}
-	err = os.MkdirAll(cfg.Files.Maildir, 0700)
-	if err != nil {
-		log.Errorf(
-			"Failed to create %s. %s",
-			cfg.Files.Maildir,
-			err,
-		)
-		os.Exit(1)
-	}
-	mdirnew := path.Join(cfg.Files.Maildir, "new")
-	err = os.MkdirAll(mdirnew, 0700)
-	if err != nil {
-		log.Errorf("Failed to create %s. %s", mdirnew, err)
-		os.Exit(1)
-	}
-	mdircur := path.Join(cfg.Files.Maildir, "cur")
-	err = os.MkdirAll(mdircur, 0700)
-	if err != nil {
-		log.Errorf("Failed to create %s. %s", mdircur, err)
-		os.Exit(1)
-	}
-	mdirtmp := path.Join(cfg.Files.Maildir, "tmp")
-	err = os.MkdirAll(mdirtmp, 0700)
-	if err != nil {
-		log.Errorf("Failed to create %s. %s", mdirtmp, err)
-		os.Exit(1)
+	for _, d := range dirs {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			log.Errorf("Failed to create %s. %s", d, err)
+			os.Exit(1)
+		}
 	}
 }
 
@@ -408,11 +365,9 @@ func decodeV2(d *decMessage, slotDataBytes []byte) (err error) {
 			This prevents it being emailed back to us.
 		*/
 		if inter.getNextHop() == cfg.Remailer.Address {
-			log.Info(
-				"Message loops back to us.",
-				"Storing in pool instead of sending it.")
+			log.Info("Message loops back to us. Storing in pool instead of sending it.")
 			outfileName := randPoolFilename("i")
-			err = ioutil.WriteFile(
+			err = os.WriteFile(
 				outfileName,
 				d.getPayload(),
 				0600,
@@ -620,7 +575,6 @@ func remailerFoo(subject, sender string) (err error) {
 		}
 		m.Text("\";\n")
 		m.Text("\nSUPPORTED MIXMASTER (TYPE II) REMAILERS")
-		var pubList []string
 		pubList, err := keymgr.Headers(cfg.Files.Pubring)
 		if err != nil {
 			log.Infof("Could not read %s", cfg.Files.Pubring)

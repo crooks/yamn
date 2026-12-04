@@ -1,7 +1,6 @@
 package config
 
 import (
-	"io/ioutil"
 	"os"
 	"testing"
 )
@@ -19,7 +18,7 @@ func TestFlags(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	testFile, err := ioutil.TempFile("/tmp", "yamn")
+	testFile, err := os.CreateTemp(t.TempDir(), "yamn")
 	if err != nil {
 		t.Fatalf("Unable to create TempFile: %v", err)
 	}

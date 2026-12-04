@@ -3,13 +3,17 @@ package keymgr
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestWritePubring(t *testing.T) {
-	f, err := os.Create("pubring.mix")
+// writePubring creates a test pubring.mix in dir and returns its path.
+func writePubring(t *testing.T, dir string) string {
+	t.Helper()
+	filename := filepath.Join(dir, "pubring.mix")
+	f, err := os.Create(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +41,14 @@ func TestWritePubring(t *testing.T) {
 		f.WriteString(key + "\n")
 		f.WriteString("-----End Mix Key-----\n\n")
 	}
+	return filename
 }
 
-func TestWriteMlist2(t *testing.T) {
-	f, err := os.Create("mlist2.txt")
+// writeMlist2 creates a test mlist2.txt in dir and returns its path.
+func writeMlist2(t *testing.T, dir string) string {
+	t.Helper()
+	filename := filepath.Join(dir, "mlist2.txt")
+	f, err := os.Create(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +102,12 @@ func TestWriteMlist2(t *testing.T) {
 		)
 		f.WriteString(header)
 	}
-
+	return filename
 }
 
 func TestImport(t *testing.T) {
-	p := NewPubring("pubring.mix", "mlist2.txt")
+	dir := t.TempDir()
+	p := NewPubring(writePubring(t, dir), writeMlist2(t, dir))
 	err := p.ImportPubring()
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +145,8 @@ func TestImport(t *testing.T) {
 }
 
 func TestCandidates(t *testing.T) {
-	p := NewPubring("pubring.mix", "mlist2.txt")
+	dir := t.TempDir()
+	p := NewPubring(writePubring(t, dir), writeMlist2(t, dir))
 	err := p.ImportPubring()
 	if err != nil {
 		t.Fatal(err)

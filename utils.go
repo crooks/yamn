@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"strconv"
@@ -19,7 +18,6 @@ import (
 	"github.com/crooks/yamn/crandom"
 	"github.com/crooks/yamn/linebreaker"
 	"github.com/dchest/blake2s"
-	//"github.com/codahale/blake2"
 )
 
 // min returns the lower of two integers
@@ -58,7 +56,7 @@ func IsMemberStr(s string, slice []string) bool {
 // readdir returns a list of files in a specified directory that begin with
 // the specified prefix.
 func readDir(path, prefix string) (files []string, err error) {
-	fi, err := ioutil.ReadDir(path)
+	fi, err := os.ReadDir(path)
 	if err != nil {
 		return
 	}
@@ -146,8 +144,7 @@ func httpGet(url, filename string) error {
 
 // isPath returns True if a given file or directory exists
 func isPath(path string) (bool, error) {
-	var err error
-	_, err = os.Stat(path)
+	_, err := os.Stat(path)
 	if err == nil {
 		return true, nil
 	}

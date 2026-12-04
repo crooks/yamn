@@ -13,7 +13,6 @@ import (
 	"github.com/crooks/yamn/crandom"
 	"golang.org/x/crypto/blake2s"
 	"golang.org/x/crypto/nacl/box"
-	//"code.google.com/p/go.crypto/nacl/box"
 )
 
 const (

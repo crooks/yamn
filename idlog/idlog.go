@@ -2,8 +2,9 @@ package idlog
 
 import (
 	"errors"
-	"github.com/syndtr/goleveldb/leveldb"
 	"time"
+
+	"github.com/syndtr/goleveldb/leveldb"
 )
 
 type IDLog struct {
@@ -36,7 +37,7 @@ func (i *IDLog) Unique(key []byte) (unique bool) {
 	var err error
 	_, err = i.db.Get(key, nil)
 	if err != nil {
-		if err.Error() == "leveldb: not found" {
+		if errors.Is(err, leveldb.ErrNotFound) {
 			// This condition indicates we don't know this key
 			unique = true
 			expireDate := time.Now().Add(i.validity)

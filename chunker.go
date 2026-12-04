@@ -1,8 +1,8 @@
 package main
 
 import (
+	"errors"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"path"
 	"strings"
@@ -46,7 +46,7 @@ func (chunk *Chunk) Get(messageID []byte, numChunks int) (items []string) {
 	var content []byte
 	content, err = chunk.db.Get(messageID, nil)
 	if err != nil {
-		if err.Error() == "leveldb: not found" {
+		if errors.Is(err, leveldb.ErrNotFound) {
 			items = make([]string, numChunks)
 		} else {
 			panic(err)
@@ -91,7 +91,7 @@ func IsPopulated(items []string) bool {
 
 // Housekeep deletes files over a given age
 func (chunk *Chunk) Housekeep() (ret, del int) {
-	files, err := ioutil.ReadDir(cfg.Files.Pooldir)
+	files, err := os.ReadDir(cfg.Files.Pooldir)
 	if err != nil {
 		log.Warnf("Chunk housekeeping failed: %s", err)
 		return
@@ -102,7 +102,11 @@ func (chunk *Chunk) Housekeep() (ret, del int) {
 			// Don't do anything unless the file begins with "p"
 			continue
 		}
-		if file.ModTime().Before(expire) {
+		info, err := file.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(expire) {
 			os.Remove(path.Join(cfg.Files.Pooldir, file.Name()))
 			del++
 		} else {
@@ -126,7 +130,7 @@ func (chunk *Chunk) Assemble(filename string, items []string) (err error) {
 			continue
 		}
 		infile := path.Join(cfg.Files.Pooldir, c)
-		content, err = ioutil.ReadFile(infile)
+		content, err = os.ReadFile(infile)
 		if err != nil {
 			log.Warnf("Chunk assembler says: %s", err)
 			continue

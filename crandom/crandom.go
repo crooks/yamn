@@ -22,7 +22,9 @@ func newCryptoRandSource() cryptoRandSource {
 
 func (cryptoRandSource) Int63() int64 {
 	var b [8]byte
-	urand.Read(b[:])
+	if _, err := urand.Read(b[:]); err != nil {
+		panic(err)
+	}
 	return int64(binary.LittleEndian.Uint64(b[:]) & (1<<63 - 1))
 }
 
@@ -51,7 +53,9 @@ func Randbytes(n int) (b []byte) {
 // Dice returns a random integer of range 0-255
 func Dice() int {
 	var b [1]byte
-	urand.Read(b[:])
+	if _, err := urand.Read(b[:]); err != nil {
+		panic(err)
+	}
 	return int(b[0])
 }
 
