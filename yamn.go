@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	version        string = "0.2.7"
+	version        string = "0.2.8"
 	dayLength      int    = 24 * 60 * 60 // Day in seconds
 	maxFragLength         = 17910
 	maxCopies             = 5
