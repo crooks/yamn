@@ -205,17 +205,17 @@ func popstr(s *[]string) (element string) {
 // writeInternalHeader inserts a Yamn internal header containing the pooled
 // date.  This is useful for performing expiry on old messages.
 func writeInternalHeader(w io.Writer) {
-	dateHeader := fmt.Sprintf(
+	fmt.Fprintf(
+		w,
 		"Yamn-Pooled-Date: %s\n",
 		time.Now().Format(shortdate),
 	)
-	w.Write([]byte(dateHeader))
 }
 
 func writeMailHeaders(w io.Writer, sendTo string) {
-	w.Write([]byte(fmt.Sprintf("To: %s\n", sendTo)))
-	w.Write([]byte(fmt.Sprintf("From: %s\n", cfg.Remailer.Address)))
-	w.Write([]byte(fmt.Sprintf("Subject: yamn-%s\n", version)))
+	fmt.Fprintf(w, "To: %s\n", sendTo)
+	fmt.Fprintf(w, "From: %s\n", cfg.Remailer.Address)
+	fmt.Fprintf(w, "Subject: yamn-%s\n", version)
 	w.Write([]byte("\n"))
 }
 
@@ -236,7 +236,7 @@ func armor(w io.Writer, payload []byte) {
 		panic(err)
 	}
 	w.Write([]byte("::\n"))
-	w.Write([]byte(fmt.Sprintf("Remailer-Type: yamn-%s\n\n", version)))
+	fmt.Fprintf(w, "Remailer-Type: yamn-%s\n\n", version)
 	w.Write([]byte("-----BEGIN REMAILER MESSAGE-----\n"))
 	// Write message length
 	w.Write([]byte(strconv.Itoa(len(payload)) + "\n"))

@@ -55,7 +55,7 @@ func (m message) Compile() (b []byte, err error) {
 	}
 	buf := new(bytes.Buffer)
 	for h := range m.headers {
-		buf.WriteString(fmt.Sprintf("%s: %s\n", h, m.headers[h]))
+		fmt.Fprintf(buf, "%s: %s\n", h, m.headers[h])
 	}
 	buf.WriteString("\n")
 	if m.Prefix != "" {

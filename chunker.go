@@ -67,11 +67,12 @@ func (chunk *Chunk) Insert(messageid []byte, items []string) {
 	t := time.Now().Add(chunk.expireDays)
 	err := chunk.db.Put(
 		messageid,
-		[]byte(fmt.Sprintf(
+		fmt.Appendf(
+			nil,
 			"%s,%s",
 			t.Format("20060102"),
 			strings.Join(items, ","),
-		)),
+		),
 		nil,
 	)
 	if err != nil {
