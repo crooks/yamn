@@ -23,7 +23,7 @@ func assemble(msg mail.Message) []byte {
 		} else {
 			// Write every instance of repeated headers, not just the first
 			for _, v := range msg.Header[h] {
-				buf.WriteString(h + ": " + v + "\n")
+				fmt.Fprintf(buf, "%s: %s\n", h, v)
 			}
 		}
 	}

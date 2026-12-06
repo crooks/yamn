@@ -310,6 +310,10 @@ func stripArmor(reader io.Reader) (payload []byte, err error) {
 			b64.WriteString(line)
 		} // End of switch
 	} // End of file scan
+	if err = scanner.Err(); err != nil {
+		err = fmt.Errorf("unable to read message: %w", err)
+		return
+	}
 	switch scanPhase {
 	case 0:
 		err = errors.New("no :: found on message")
