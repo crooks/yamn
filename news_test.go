@@ -145,6 +145,7 @@ func TestNewsRefused(t *testing.T) {
 		"followup":    "Newsgroups: alt.a\nFollowup-To: comp.lang.go\n\nx\n",
 		"two headers": "Newsgroups: alt.a\nNewsgroups: alt.b\n\nx\n",
 		"cmsg":        "Newsgroups: alt.a\nSubject: cmsg cancel <x@y>\n\nx\n",
+		"2 subjects":  "Newsgroups: alt.a\nSubject: hi\nSubject: cmsg cancel <x@y>\n\nx\n",
 		"size":        "Newsgroups: alt.a\n\n" + strings.Repeat("x", 2000) + "\n",
 		// 1023 bytes until the last line gets its CR LF.
 		"unended": "Newsgroups: alt.a\n\n" + strings.Repeat("x", 1023),

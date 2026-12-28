@@ -46,13 +46,15 @@ func TestMailPoolFileBareCRBody(t *testing.T) {
 	}
 }
 
-// TestMailPoolFileBareCRHeader checks that a header value with a CR or NUL
-// in it isn't mailed: a receiver that takes a lone CR as a line end would
-// see a second header the exit never filtered.
+// TestMailPoolFileBareCRHeader checks that a header with a CR or NUL in its
+// name or value isn't mailed: a receiver that takes a lone CR as a line end
+// would see a second header the exit never filtered.
 func TestMailPoolFileBareCRHeader(t *testing.T) {
 	for _, header := range []string{
 		"Reply-To: x@example.invalid\rFrom: ceo@bank.example\n",
 		"Subject: a\x00b\n",
+		"Content-X\rFrom: ceo@bank.example\n",
+		"Content-X\x00: a\n",
 	} {
 		server := setupBareCR(t)
 		file := writePoolMessage(t, "To: a@example.invalid\n"+header)
@@ -72,13 +74,13 @@ func TestStripClientHeadersBareCR(t *testing.T) {
 	setupTestConfig(t)
 	msg, err := mail.ReadMessage(strings.NewReader(
 		"To: a@example.invalid\nReply-To: x@example.invalid\rFrom: ceo@bank.example\n" +
-			"Subject: a\x00b\n\nline1\r.\rline2\n"))
+			"Subject: a\x00b\nContent-X\x00: a\n\nline1\r.\rline2\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Keep From and Reply-To, so only the CR and NUL removals are reported.
 	removed := stripClientHeaders(msg.Header, true, true)
-	want := []string{"Reply-To (CR or NUL)", "Subject (CR or NUL)"}
+	want := []string{"Content-X\x00 (CR or NUL)", "Reply-To (CR or NUL)", "Subject (CR or NUL)"}
 	if !slices.Equal(removed, want) {
 		t.Errorf("Removed: got %q, want %q", removed, want)
 	}
