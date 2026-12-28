@@ -32,47 +32,35 @@ func (i *IDLog) Close() {
 	i.db.Close()
 }
 
-// Unique tests the existance of a key and inserts if it's not there.
-// The data inserted is a Gob'd expiry date
-func (i *IDLog) Unique(key []byte) (unique bool) {
-	var err error
+// Unique tests the existence of a key and inserts it if it's not there.
+// The data inserted is a Gob'd expiry date.  After an error it isn't known
+// whether the key is unique, and nothing is recorded.  Once a write has
+// failed, goleveldb refuses all others until the database is opened again.
+func (i *IDLog) Unique(key []byte) (unique bool, err error) {
 	_, err = i.db.Get(key, nil)
-	if err != nil {
-		if errors.Is(err, leveldb.ErrNotFound) {
-			// This condition indicates we don't know this key
-			unique = true
-			i.put(key)
-		} else {
-			// It's not an error we anticipated
-			panic(err)
-		}
-	} else {
-		/*
-			The DB already contains the key we're trying to insert.
-			This implies that we've already processed this packet
-			and don't want to process it again.
-		*/
-		unique = false
+	if errors.Is(err, leveldb.ErrNotFound) {
+		// This condition indicates we don't know this key
+		err = i.put(key)
+		return err == nil, err
 	}
-	return
+	// Without an error the DB already contains the key: we've already
+	// processed this packet and don't want to process it again.
+	return false, err
 }
 
 // Forget deletes key, so a packet that couldn't be processed because of a
 // local error can be processed again.
-func (i *IDLog) Forget(key []byte) {
-	i.db.Delete(key, nil)
+func (i *IDLog) Forget(key []byte) error {
+	return i.db.Delete(key, nil)
 }
 
 // put stores key with an expiry date one validity period from now.
-func (i *IDLog) put(key []byte) {
+func (i *IDLog) put(key []byte) error {
 	insertTimestamp, err := time.Now().Add(i.validity).GobEncode()
 	if err != nil {
-		panic(err)
+		return err
 	}
-	err = i.db.Put(key, insertTimestamp, nil)
-	if err != nil {
-		panic(err)
-	}
+	return i.db.Put(key, insertTimestamp, nil)
 }
 
 // Expire deletes expired entries.  An entry whose expiry date can't be
@@ -87,7 +75,9 @@ func (i *IDLog) Expire() (count, deleted, bad int) {
 		key := iter.Key()
 		err = timestamp.GobDecode(iter.Value())
 		if err != nil {
-			i.put(key)
+			if err = i.put(key); err != nil {
+				panic(err)
+			}
 			bad++
 			count++
 			continue

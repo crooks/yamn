@@ -12,7 +12,8 @@ reviews of `master` at `ea98ade` (2026-11-23), each checked in the code
 before it was listed; they also reopened Y-48. Y-61 comes from the review
 of the Y-59 fix. Y-66 and Y-68 to Y-72 come from outside reviews
 (Gemini, 2026-12-11), Y-67 from those of 2026-11-23; Y-73 was found by
-go-echolot, and Y-74 to Y-76 come from an outside review (2026-12-23).
+go-echolot, Y-74 to Y-76 come from an outside review (2026-12-23), and
+Y-77 from one of 2026-12-25.
 Each status line names the tests that came with the fix.
 
 | ID | Severity | Summary | Status |
@@ -93,6 +94,7 @@ Each status line names the tests that came with the fix.
 | [Y-74](#y-74-new-partial-messages-can-push-out-larger-or-older-ones) | Low | New partial messages can push out larger or older ones | fixed (`30ed32c`, `1777841`, #102) |
 | [Y-75](#y-75-refused-remailer--replies-use-up-the-daily-limits) | Low | Refused remailer-* replies use up the daily limits | fixed (`e751fc3`, #103) |
 | [Y-76](#y-76-smtp-auth-fails-on-most-loopback-addresses) | Low | SMTP AUTH fails on most loopback addresses | fixed (`be05e5a`, #104) |
+| [Y-77](#y-77-after-a-full-disk-every-packet-is-lost-until-a-restart) | Medium | After a full disk every packet is lost until a restart | fixed (`846bba7`) |
 
 ---
 
@@ -1468,6 +1470,27 @@ Each status line names the tests that came with the fix.
 - **Found:** outside review (2026-12-23, Y-F3), confirmed by reading.
 - **Status:** fixed in `be05e5a` (branch `fix/76-loopback-auth`, #104).
   Test: `TestSmtpSendLoopbackAuthPlaintext`.
+
+### Y-77: After a full disk every packet is lost until a restart
+
+- **Where:** `idlog/idlog.go` (`Unique`), `chunker.go` (`Insert`),
+  `server.go` (`decodeV2`, `smtpMethod`).
+- **Impact:** after one failed write goleveldb refuses all others until
+  the database is opened again. The ID log then panicked for every packet,
+  and the packet was deleted; a chunk whose record couldn't be stored was
+  lost without an error. A daemon went on losing everything after the disk
+  had space again.
+- **Fix:** treat both as a failed pool write, so the packet is kept, and
+  open the databases again before the pool is read.
+- **Fields:** harm: data loss; who: nobody on purpose (a full disk), a
+  flood of messages that fills the disk is plausible; conditions: a daemon,
+  any config; verdict: fix now.
+- **Found:** outside review (2026-12-25), which reported the chunk record;
+  the ID log and the lasting effect were found while checking it, and
+  reproduced on a full 2 MB tmpfs.
+- **Status:** fixed in `846bba7` (branch `fix/77-db-write-errors`). Tests:
+  `TestIDLogWriteErrorKeepsPacket`, `TestChunkRecordWriteError`,
+  `TestReopenDBs`, `TestUniqueWriteError`.
 
 ## Info
 

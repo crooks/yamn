@@ -68,7 +68,7 @@ func chunkItems(record []byte) (stamp string, items []string) {
 
 // Insert writes an entry to the DB.  A new entry expires after expireDays;
 // updating an entry keeps its expiry date, so later chunks can't extend it.
-func (chunk *Chunk) Insert(messageid []byte, items []string) {
+func (chunk *Chunk) Insert(messageid []byte, items []string) error {
 	if chunk.expireDays == 0 {
 		panic("Expiry duration not defined")
 	}
@@ -76,7 +76,7 @@ func (chunk *Chunk) Insert(messageid []byte, items []string) {
 	if old, err := chunk.db.Get(messageid, nil); err == nil {
 		stamp, _ = chunkItems(old)
 	}
-	chunk.db.Put(
+	return chunk.db.Put(
 		messageid,
 		[]byte(fmt.Sprintf(
 			"%s,%s",

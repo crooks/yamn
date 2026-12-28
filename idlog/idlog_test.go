@@ -17,6 +17,16 @@ func newTestIDLog(t *testing.T) (*IDLog, string) {
 	return i, filename
 }
 
+// unique is i.Unique, which must not fail.
+func unique(t *testing.T, i *IDLog, key string) bool {
+	t.Helper()
+	u, err := i.Unique([]byte(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 func TestNewIDLogInvalidDays(t *testing.T) {
 	for _, days := range []int{0, -1} {
 		if _, err := NewIDLog(filepath.Join(t.TempDir(), "idlog"), days); err == nil {
@@ -37,22 +47,22 @@ func TestNewIDLogLocked(t *testing.T) {
 
 func TestUnique(t *testing.T) {
 	i, _ := newTestIDLog(t)
-	if !i.Unique([]byte("packet-1")) {
+	if !unique(t, i, "packet-1") {
 		t.Fatal("First sighting of a key should be unique")
 	}
-	if i.Unique([]byte("packet-1")) {
+	if unique(t, i, "packet-1") {
 		t.Fatal("Second sighting of a key should not be unique")
 	}
-	if !i.Unique([]byte("packet-2")) {
+	if !unique(t, i, "packet-2") {
 		t.Fatal("A different key should be unique")
 	}
 }
 
 func TestForget(t *testing.T) {
 	i, _ := newTestIDLog(t)
-	i.Unique([]byte("packet-1"))
+	unique(t, i, "packet-1")
 	i.Forget([]byte("packet-1"))
-	if !i.Unique([]byte("packet-1")) {
+	if !unique(t, i, "packet-1") {
 		t.Fatal("A forgotten key should be unique again")
 	}
 }
@@ -64,14 +74,14 @@ func TestUniquePersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i.Unique([]byte("packet-1"))
+	unique(t, i, "packet-1")
 	i.Close()
 
 	if i, err = NewIDLog(filename, 1); err != nil {
 		t.Fatal(err)
 	}
 	defer i.Close()
-	if i.Unique([]byte("packet-1")) {
+	if unique(t, i, "packet-1") {
 		t.Fatal("Key should still be known after reopening the ID log")
 	}
 }
@@ -81,18 +91,18 @@ func TestExpire(t *testing.T) {
 	// Insert one key that has already expired and one that has not.
 	validity := i.validity
 	i.validity = -time.Hour
-	i.Unique([]byte("old"))
+	unique(t, i, "old")
 	i.validity = validity
-	i.Unique([]byte("new"))
+	unique(t, i, "new")
 
 	count, deleted, bad := i.Expire()
 	if count != 1 || deleted != 1 || bad != 0 {
 		t.Fatalf("Expire: expected count=1, deleted=1, bad=0, got count=%d, deleted=%d, bad=%d", count, deleted, bad)
 	}
-	if !i.Unique([]byte("old")) {
+	if !unique(t, i, "old") {
 		t.Fatal("Expired key should have been deleted")
 	}
-	if i.Unique([]byte("new")) {
+	if unique(t, i, "new") {
 		t.Fatal("Unexpired key should have been kept")
 	}
 }
@@ -101,7 +111,7 @@ func TestExpire(t *testing.T) {
 // which runs at every startup, and that its packet ID stays known.
 func TestExpireBadValue(t *testing.T) {
 	i, _ := newTestIDLog(t)
-	i.Unique([]byte("good"))
+	unique(t, i, "good")
 	if err := i.db.Put([]byte("corrupt"), []byte("not a gob time"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -117,11 +127,28 @@ func TestExpireBadValue(t *testing.T) {
 	if count != 2 || deleted != 0 || bad != 1 {
 		t.Fatalf("Expire: expected count=2, deleted=0, bad=1, got %d, %d, %d", count, deleted, bad)
 	}
-	if i.Unique([]byte("corrupt")) {
+	if unique(t, i, "corrupt") {
 		t.Fatal("the packet ID of the bad entry was forgotten")
 	}
 	// The entry was repaired: the next run can read it.
 	if _, _, bad = i.Expire(); bad != 0 {
 		t.Fatalf("bad entry not repaired: bad=%d", bad)
+	}
+}
+
+// TestUniqueWriteError checks that a key that can't be stored gives an error
+// and isn't taken for a known one.
+func TestUniqueWriteError(t *testing.T) {
+	i, _ := newTestIDLog(t)
+	if err := i.db.SetReadOnly(); err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n < 2; n++ {
+		if u, err := i.Unique([]byte("packet-1")); u || err == nil {
+			t.Errorf("Unique = %v, %v, want an error", u, err)
+		}
+	}
+	if err := i.Forget([]byte("packet-1")); err == nil {
+		t.Error("Forget: no error")
 	}
 }

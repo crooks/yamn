@@ -47,24 +47,16 @@ func loopServer() (err error) {
 	// Create some dirs if they don't already exist
 	createDirs()
 
-	// Open the IDlog
-	log.Tracef("Opening ID Log: %s", cfg.Files.IDlog)
-	// NewInstance takes the filename and entry validity in days
-	var dbErr error
-	if IDDb, dbErr = idlog.NewIDLog(cfg.Files.IDlog, replayLogDays()); dbErr != nil {
-		log.Error(dbOpenError("ID log", cfg.Files.IDlog, dbErr))
+	// Open the ID log and the chunk DB
+	if err := openDBs(); err != nil {
+		log.Error(err)
 		os.Exit(1)
 	}
-	defer IDDb.Close()
-	// Open the chunk DB
-	log.Tracef("Opening the Chunk DB: %s", cfg.Files.ChunkDB)
-	if ChunkDb, dbErr = OpenChunk(cfg.Files.ChunkDB); dbErr != nil {
-		log.Error(dbOpenError("chunk database", cfg.Files.ChunkDB, dbErr))
-		os.Exit(1)
-	}
-	// A single run returns: release the database, as for the ID log.
-	defer ChunkDb.Close()
-	ChunkDb.SetExpire(cfg.Remailer.ChunkExpire)
+	// A single run returns: release the databases.
+	defer func() {
+		IDDb.Close()
+		ChunkDb.Close()
+	}()
 	// The once-a-day limit on remailer-* replies also holds across runs.
 	// Read it only now: holding the database locks, no other remailer on
 	// these files can write it until this one ends.
@@ -108,6 +100,14 @@ func loopServer() (err error) {
 	for {
 		// Panic if the pooldir doesn't exist
 		assertIsPath(cfg.Files.Pooldir)
+		if dbFailed {
+			if err := reopenDBs(); err != nil {
+				log.Errorf("%s. Trying again in a minute.", err)
+				time.Sleep(60 * time.Second)
+				continue
+			}
+			log.Info("Opened the ID log and the chunk database again after a write error")
+		}
 		// Process the inbound Pool
 		processInpool("i", secret)
 		// Process the Maildir
@@ -188,6 +188,56 @@ func loopServer() (err error) {
 		time.Sleep(60 * time.Second)
 	} // End of server loop
 	return
+}
+
+// dbFailed is set when a write to the ID log or the chunk DB has failed, for
+// example on a full disk.  goleveldb then refuses every write until the
+// database is opened again.
+var dbFailed bool
+
+// unforgotten holds the packet IDs that IDDb.Forget couldn't delete.
+var unforgotten [][]byte
+
+// dbWriteError returns err as a local write failure, so the packet is kept
+// and processed again, and has the databases opened again before that.
+func dbWriteError(what string, err error) error {
+	dbFailed = true
+	return fmt.Errorf("%w: %s: %w", errPoolWrite, what, err)
+}
+
+// openDBs opens the ID log and the chunk DB.
+func openDBs() error {
+	log.Tracef("Opening ID Log: %s", cfg.Files.IDlog)
+	id, err := idlog.NewIDLog(cfg.Files.IDlog, replayLogDays())
+	if err != nil {
+		return errors.New(dbOpenError("ID log", cfg.Files.IDlog, err))
+	}
+	log.Tracef("Opening the Chunk DB: %s", cfg.Files.ChunkDB)
+	chunk, err := OpenChunk(cfg.Files.ChunkDB)
+	if err != nil {
+		id.Close()
+		return errors.New(dbOpenError("chunk database", cfg.Files.ChunkDB, err))
+	}
+	chunk.SetExpire(cfg.Remailer.ChunkExpire)
+	IDDb, ChunkDb = id, chunk
+	return nil
+}
+
+// reopenDBs opens the databases again after a failed write.
+func reopenDBs() error {
+	IDDb.Close()
+	ChunkDb.Close()
+	if err := openDBs(); err != nil {
+		return err
+	}
+	for len(unforgotten) > 0 {
+		if err := IDDb.Forget(unforgotten[0]); err != nil {
+			return fmt.Errorf("ID log: %w", err)
+		}
+		unforgotten = unforgotten[1:]
+	}
+	dbFailed = false
+	return nil
 }
 
 // startupKeys runs a key purge and makes sure key.txt advertises a usable
@@ -546,7 +596,11 @@ func decodeV2(d *decMessage, slotDataBytes []byte) (err error) {
 	// Test uniqueness of packet ID.  This runs after the checks above, so a
 	// tampered or expired copy can't record the ID and get the genuine
 	// packet rejected as a replay.
-	if !IDDb.Unique(slotData.getPacketID()) {
+	unique, err := IDDb.Unique(slotData.getPacketID())
+	if err != nil {
+		return dbWriteError("ID log", err)
+	}
+	if !unique {
 		err = errDuplicatePacket
 		return
 	}
@@ -554,7 +608,10 @@ func decodeV2(d *decMessage, slotDataBytes []byte) (err error) {
 		// A local write failure isn't the packet's fault.  Forget its ID,
 		// so the copy that's kept can be processed again.
 		if errors.Is(err, errPoolWrite) {
-			IDDb.Forget(slotData.getPacketID())
+			if ferr := IDDb.Forget(slotData.getPacketID()); ferr != nil {
+				dbFailed = true
+				unforgotten = append(unforgotten, slotData.getPacketID())
+			}
 		}
 	}()
 	if slotData.getPacketType() == 0 {
@@ -689,6 +746,18 @@ func smtpMethod(plain []byte, final *slotFinal) (err error) {
 	// We're an exit and this is a multi-chunk message
 	// This saves losts of -1's as slices start at 0 and chunks at 1
 	cslot := final.getChunkNum() - 1
+	var chunkFilename string
+	insert := func() error {
+		err := ChunkDb.Insert(final.getMessageID(), chunks)
+		if err == nil {
+			return nil
+		}
+		// The packet is processed again and stores its chunk again.
+		if chunkFilename != "" {
+			poolDelete(chunkFilename)
+		}
+		return dbWriteError("chunk database", err)
+	}
 	// Keep the first copy of a chunk.  Storing another one would orphan
 	// the first file and extend the record's life.
 	if chunks[cslot] != "" {
@@ -718,7 +787,6 @@ func smtpMethod(plain []byte, final *slotFinal) (err error) {
 				}
 			}
 		}
-		var chunkFilename string
 		if chunkFilename, err = writePlainToPool(plain, "p"); err != nil {
 			return
 		}
@@ -751,8 +819,10 @@ func smtpMethod(plain []byte, final *slotFinal) (err error) {
 			// Keep the record and its chunks.  After a write error
 			// the packet is processed again; otherwise they expire
 			// after chunk_expire days.
-			ChunkDb.Insert(final.getMessageID(), chunks)
 			err = fmt.Errorf("chunk assembly failed: %w", err)
+			if ierr := insert(); ierr != nil {
+				err = ierr
+			}
 			return
 		}
 		log.Tracef("Assembled chunked message into %s", newPoolFile)
@@ -763,7 +833,7 @@ func smtpMethod(plain []byte, final *slotFinal) (err error) {
 	} else {
 		// Write the updated chunk status to
 		// the DB
-		ChunkDb.Insert(final.getMessageID(), chunks)
+		err = insert()
 	}
 	return
 }
