@@ -187,6 +187,58 @@ func TestForwardRetry(t *testing.T) {
 	}
 }
 
+// TestForwardParallel checks that mail to a node that doesn't answer holds
+// up neither the other nodes nor, up to perNode, its own.
+func TestForwardParallel(t *testing.T) {
+	lnA, lnB, lnC := listen(t), listen(t), listen(t)
+	nodes := map[string]Node{
+		"a": {Name: "a", Addr: lnA.Addr().String()},
+		"b": {Name: "b", Addr: lnB.Addr().String()},
+		"c": {Name: "c", Addr: lnC.Addr().String()},
+	}
+	inbox := filepath.Join(t.TempDir(), "inbox")
+	a := startMX(t, "a", lnA, nodes, map[string]string{})
+	startMX(t, "c", lnC, nodes, map[string]string{"inbox": inbox})
+	for _, r := range []rcpt{
+		{addr: "mix@b.yamn.test", node: "b"},
+		{addr: "mix@b.yamn.test", node: "b"},
+		{addr: "mix@b.yamn.test", node: "b"},
+		{addr: "mix@b.yamn.test", node: "b"},
+		{addr: "mix@b.yamn.test", node: "b"},
+		{addr: "inbox@c.yamn.test", node: "c"},
+	} {
+		if _, err := a.accept("x@a.yamn.test", []rcpt{r}, "h", "127.0.0.1", []byte("Subject: x\n\nbody\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{})
+	go func() { a.forwardDue(time.Now()); close(done) }()
+	// b takes connections and says nothing.
+	var open []net.Conn
+	lnB.(*net.TCPListener).SetDeadline(time.Now().Add(2 * time.Second))
+	for {
+		conn, err := lnB.Accept()
+		if err != nil {
+			break
+		}
+		open = append(open, conn)
+	}
+	if len(open) != 4 {
+		t.Errorf("%d connections to b, want 4", len(open))
+	}
+	if n := len(maildirFiles(t, inbox)); n != 1 {
+		t.Errorf("c got %d mails while b hangs, want 1", n)
+	}
+	lnB.Close()
+	for _, conn := range open {
+		conn.Close()
+	}
+	<-done
+	if left, _ := filepath.Glob(filepath.Join(a.Spool, "*.json")); len(left) != 5 {
+		t.Errorf("%d entries left for b, want 5", len(left))
+	}
+}
+
 func TestReceivedLoop(t *testing.T) {
 	msg := strings.Repeat("Received: x\n", maxReceived+1) + "\nReceived: in the body\n"
 	if n := received([]byte(msg)); n != maxReceived+1 {

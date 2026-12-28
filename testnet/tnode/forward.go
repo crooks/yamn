@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/smtp"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +22,7 @@ const (
 	maxBackoff  = 10 * time.Minute
 	giveUpAfter = 48 * time.Hour
 	scanEvery   = 10 * time.Second
+	perNode     = 4 // connections to one node at the same time
 )
 
 // spoolEntry is mail waiting to be forwarded to one node.  Its message is
@@ -71,7 +74,7 @@ func (m *MX) ForwardLoop(stop <-chan struct{}) {
 	t := time.NewTicker(scanEvery)
 	defer t.Stop()
 	for {
-		m.forwardDue(time.Now())
+		go m.forwardDue(time.Now())
 		select {
 		case <-stop:
 			return
@@ -81,12 +84,55 @@ func (m *MX) ForwardLoop(stop <-chan struct{}) {
 	}
 }
 
-// forwardDue tries every entry whose time has come.
+// wake makes ForwardLoop look at the spool now.
+func (m *MX) wake() {
+	select {
+	case m.kick <- struct{}{}:
+	default:
+	}
+}
+
+// forwardDue tries every entry whose time has come and returns when that's
+// done.  The nodes are served side by side, so a far or dead one doesn't
+// hold up the others.  A node that another call is still sending to is left
+// to that call, which wakes ForwardLoop for what was spooled meanwhile.
 func (m *MX) forwardDue(now time.Time) {
 	files, _ := filepath.Glob(filepath.Join(m.Spool, "*.json"))
+	byNode := make(map[string][]string)
+	for _, f := range files {
+		// The ID ends in the node's name, see accept.
+		id := strings.TrimSuffix(filepath.Base(f), ".json")
+		node := id[strings.LastIndexByte(id, '.')+1:]
+		byNode[node] = append(byNode[node], f)
+	}
+	var wg sync.WaitGroup
+	for node, files := range byNode {
+		if _, busy := m.sending.LoadOrStore(node, true); busy {
+			continue
+		}
+		wg.Go(func() {
+			tried := m.forwardFiles(files, now)
+			m.sending.Delete(node)
+			if tried {
+				m.wake()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// forwardFiles tries the entries in files, all for one node, whose time has
+// come, perNode at a time, and reports whether there were any.
+func (m *MX) forwardFiles(files []string, now time.Time) (tried bool) {
+	slots := make(chan struct{}, perNode)
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for _, f := range files {
 		var e spoolEntry
 		b, err := os.ReadFile(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // sent since the spool was listed
+		}
 		if err == nil {
 			err = json.Unmarshal(b, &e)
 		}
@@ -98,8 +144,14 @@ func (m *MX) forwardDue(now time.Time) {
 		if now.Before(e.Next) {
 			continue
 		}
-		m.forwardOne(&e, now)
+		tried = true
+		slots <- struct{}{}
+		wg.Go(func() {
+			m.forwardOne(&e, time.Now())
+			<-slots
+		})
 	}
+	return
 }
 
 func (m *MX) forwardOne(e *spoolEntry, now time.Time) {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -33,6 +34,7 @@ type MX struct {
 	Allow   *allowList // who may connect; nil: loopback only
 
 	kick     chan struct{}
+	sending  sync.Map // names of the nodes being sent to
 	hostname string
 	seq      atomic.Uint64
 }
@@ -268,10 +270,7 @@ func (m *MX) accept(from string, rcpts []rcpt, helo, remote string, data []byte)
 		log.Printf("queued %s for %s: %s", id, node, strings.Join(addrs, ", "))
 	}
 	if len(forward) > 0 {
-		select {
-		case m.kick <- struct{}{}:
-		default:
-		}
+		m.wake()
 	}
 	return id, nil
 }
