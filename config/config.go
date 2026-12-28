@@ -559,8 +559,8 @@ func (f *Flags) newConfig() *Config {
 	// Mixmaster keeps partial messages for about a week too.
 	c.Remailer.ChunkExpire = 7
 	// At most this many partial chunk files, up to 17910 bytes each (about
-	// 18 MB in all).
-	c.Remailer.ChunkLimit = 1000
+	// 200 MB on disk in all).  A 1 MB message has 56.
+	c.Remailer.ChunkLimit = 10000
 	// Discard messages if packet timestamp exceeds this age in days
 	c.Remailer.MaxAge = 14
 	c.Remailer.Keylife = 14

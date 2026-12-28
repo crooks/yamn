@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,7 +59,7 @@ func IsMemberStr(s string, slice []string) bool {
 // readdir returns a list of files in a specified directory that begin with
 // the specified prefix.
 func readDir(path, prefix string) (files []string, err error) {
-	fi, err := ioutil.ReadDir(path)
+	fi, err := os.ReadDir(path) // no stat per file, unlike ioutil.ReadDir
 	if err != nil {
 		return
 	}
