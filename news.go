@@ -93,6 +93,9 @@ func newsArticle(h mail.Header) error {
 	for _, k := range []string{"To", "Cc", "Bcc"} {
 		delete(h, k)
 	}
+	if len(h["Subject"]) > 1 {
+		return safeErrorf("more than one Subject header")
+	}
 	subject := strings.TrimSpace(h.Get("Subject"))
 	if subject == "" {
 		h["Subject"] = []string{"(no subject)"}

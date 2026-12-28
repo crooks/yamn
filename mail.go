@@ -53,11 +53,14 @@ func fixBareCR(b []byte) []byte {
 }
 
 // badHeader returns the name of the first header in h with a CR or NUL in
-// its value, or "" if there is none.  net/mail keeps a lone CR inside a
-// value, and a receiver that takes it as a line end would see a header the
+// its name or value, or "" if there is none.  net/mail keeps a lone CR in
+// both, and a receiver that takes it as a line end would see a header the
 // exit never filtered (e.g. "Reply-To: x@example\rFrom: ...").
 func badHeader(h mail.Header) string {
 	for k, values := range h {
+		if strings.ContainsAny(k, "\r\x00") {
+			return k
+		}
 		for _, v := range values {
 			if strings.ContainsAny(v, "\r\x00") {
 				return k
