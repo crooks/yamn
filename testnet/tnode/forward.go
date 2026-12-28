@@ -84,18 +84,10 @@ func (m *MX) ForwardLoop(stop <-chan struct{}) {
 	}
 }
 
-// wake makes ForwardLoop look at the spool now.
-func (m *MX) wake() {
-	select {
-	case m.kick <- struct{}{}:
-	default:
-	}
-}
-
 // forwardDue tries every entry whose time has come and returns when that's
 // done.  The nodes are served side by side, so a far or dead one doesn't
 // hold up the others.  A node that another call is still sending to is left
-// to that call, which wakes ForwardLoop for what was spooled meanwhile.
+// out: what was spooled for it meanwhile goes with a later call.
 func (m *MX) forwardDue(now time.Time) {
 	files, _ := filepath.Glob(filepath.Join(m.Spool, "*.json"))
 	byNode := make(map[string][]string)
@@ -111,19 +103,16 @@ func (m *MX) forwardDue(now time.Time) {
 			continue
 		}
 		wg.Go(func() {
-			tried := m.forwardFiles(files, now)
+			m.forwardFiles(files, now)
 			m.sending.Delete(node)
-			if tried {
-				m.wake()
-			}
 		})
 	}
 	wg.Wait()
 }
 
 // forwardFiles tries the entries in files, all for one node, whose time has
-// come, perNode at a time, and reports whether there were any.
-func (m *MX) forwardFiles(files []string, now time.Time) (tried bool) {
+// come, perNode at a time.
+func (m *MX) forwardFiles(files []string, now time.Time) {
 	slots := make(chan struct{}, perNode)
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -144,14 +133,12 @@ func (m *MX) forwardFiles(files []string, now time.Time) (tried bool) {
 		if now.Before(e.Next) {
 			continue
 		}
-		tried = true
 		slots <- struct{}{}
 		wg.Go(func() {
 			m.forwardOne(&e, time.Now())
 			<-slots
 		})
 	}
-	return
 }
 
 func (m *MX) forwardOne(e *spoolEntry, now time.Time) {

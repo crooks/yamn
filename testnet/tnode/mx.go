@@ -270,7 +270,10 @@ func (m *MX) accept(from string, rcpts []rcpt, helo, remote string, data []byte)
 		log.Printf("queued %s for %s: %s", id, node, strings.Join(addrs, ", "))
 	}
 	if len(forward) > 0 {
-		m.wake()
+		select {
+		case m.kick <- struct{}{}:
+		default:
+		}
 	}
 	return id, nil
 }
