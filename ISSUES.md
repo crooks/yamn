@@ -13,7 +13,7 @@ before it was listed; they also reopened Y-48. Y-61 comes from the review
 of the Y-59 fix. Y-66 and Y-68 to Y-72 come from outside reviews
 (Gemini, 2026-12-11), Y-67 from those of 2026-11-23; Y-73 was found by
 go-echolot, Y-74 to Y-76 come from an outside review (2026-12-23), and
-Y-77 from one of 2026-12-25.
+Y-77 from one of 2026-12-25 and Y-78 from one of 2026-12-28.
 Each status line names the tests that came with the fix.
 
 | ID | Severity | Summary | Status |
@@ -94,7 +94,8 @@ Each status line names the tests that came with the fix.
 | [Y-74](#y-74-new-partial-messages-can-push-out-larger-or-older-ones) | Low | New partial messages can push out larger or older ones | fixed (`30ed32c`, `1777841`, #102) |
 | [Y-75](#y-75-refused-remailer--replies-use-up-the-daily-limits) | Low | Refused remailer-* replies use up the daily limits | fixed (`e751fc3`, #103) |
 | [Y-76](#y-76-smtp-auth-fails-on-most-loopback-addresses) | Low | SMTP AUTH fails on most loopback addresses | fixed (`be05e5a`, #104) |
-| [Y-77](#y-77-after-a-full-disk-every-packet-is-lost-until-a-restart) | Medium | After a full disk every packet is lost until a restart | fixed (`846bba7`) |
+| [Y-77](#y-77-after-a-full-disk-every-packet-is-lost-until-a-restart) | Medium | After a full disk every packet is lost until a restart | fixed (`846bba7`, #107) |
+| [Y-78](#y-78-exit-header-checks-miss-header-names-and-a-second-subject) | Medium | Exit header checks miss header names and a second Subject | fixed (`2dec343`) |
 
 ---
 
@@ -1488,9 +1489,33 @@ Each status line names the tests that came with the fix.
 - **Found:** outside review (2026-12-25), which reported the chunk record;
   the ID log and the lasting effect were found while checking it, and
   reproduced on a full 2 MB tmpfs.
-- **Status:** fixed in `846bba7` (branch `fix/77-db-write-errors`). Tests:
+- **Status:** fixed in `846bba7` (branch `fix/77-db-write-errors`, #107). Tests:
   `TestIDLogWriteErrorKeepsPacket`, `TestChunkRecordWriteError`,
   `TestReopenDBs`, `TestUniqueWriteError`.
+
+### Y-78: Exit header checks miss header names and a second Subject
+
+- **Where:** `mail.go` (`badHeader`, `headerAllowed`), `news.go`
+  (`newsArticle`).
+- **Impact:** a header the exit means to drop can reach the recipient's
+  server or the news server.
+- **Details:**
+  - Y-25 refused a CR or NUL in header values only. A header name keeps them
+    too, and every name starting with `Content-` is passed on. A receiver
+    that takes a lone CR as a line end sees a From, or in news an Approved
+    or Control, that the exit never filtered.
+  - A news post was checked for a `cmsg ` subject only in its first Subject
+    header, but all of them were sent.
+- **Fix:** refuse a CR or NUL in a header name as well, and more than one
+  Subject header in a news post.
+- **Fields:** harm: policy bypass; who: any sender; crash: none; exploit:
+  theoretical, it needs a server that takes a lone CR as a line end, or for
+  the Subject one that accepts two of them and still obeys `cmsg`;
+  conditions: any exit, news only with `news.server`; verdict: fix now.
+- **Found:** outside review (2026-12-28).
+- **Status:** fixed in `2dec343` (branch `fix/78-header-names`). Tests:
+  `TestMailPoolFileBareCRHeader`, `TestStripClientHeadersBareCR`,
+  `TestNewsRefused`.
 
 ## Info
 
