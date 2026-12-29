@@ -348,6 +348,10 @@ func (f *Flags) findConfig() (string, error) {
 		if cfgFile := path.Join(f.Dir, "yamn.yml"); exists(cfgFile) {
 			return cfgFile, nil
 		}
+	} else if cfgFile := omnimixConfig(); cfgFile != "" {
+		// Before the home directory: another configuration could download
+		// files past OmniMix's Tor connection.
+		return cfgFile, nil
 	}
 	// Look for a yamn.yml in the user's homedir
 	if home, err := os.UserHomeDir(); err == nil {
@@ -585,12 +589,22 @@ func (f *Flags) ParseConfig() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		// Unmarshal the content of the YAML config file over the existing struct instance
-		err = yaml.Unmarshal(yamlBytes, c)
-		if err != nil {
-			return nil, err
+		if f.Dir == "" && cfgFile == omnimixConfig() {
+			if err := c.parseOmnimix(cfgFile, yamlBytes); err != nil {
+				return nil, err
+			}
+			// OmniMix decides which headers to send, and keeps its keyring,
+			// stats and pool next to its yamn.cfg.
+			f.KeepHeaders = true
+			f.Dir = filepath.Dir(cfgFile)
+		} else {
+			// Unmarshal the content of the YAML config file over the existing struct instance
+			err = yaml.Unmarshal(yamlBytes, c)
+			if err != nil {
+				return nil, err
+			}
+			c.Warnings = append(c.Warnings, unknownOptions(cfgFile, yamlBytes)...)
 		}
-		c.Warnings = append(c.Warnings, unknownOptions(cfgFile, yamlBytes)...)
 		// The address goes into key.txt in lower case and next hops are
 		// compared with it, so use the one spelling everywhere.
 		c.Remailer.Address = strings.ToLower(c.Remailer.Address)

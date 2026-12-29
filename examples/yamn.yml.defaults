@@ -225,7 +225,7 @@ stats:
     # Default chain; "*" is a random remailer, the last hop is the exit
     chain: '*,*,*'
     # Copies of each message to send (overridden by --copies). All copies use
-    # the same exit, which delivers only one. 1 to 5.
+    # the same exit, which delivers only one. 1 to 10.
     num_copies: 2
     # Don't reuse a remailer within this many hops of the chain
     distance: 2
