@@ -282,13 +282,11 @@ func firstArrival(items []string) (first time.Time, n int) {
 // false if all other partial messages together have fewer than need chunk
 // files.
 func (chunk *Chunk) EvictOldest(keep []byte, need int) bool {
-	if need <= 0 {
-		return true
-	}
+	// A record lists up to maxChunks files, so the candidates don't keep
+	// their lists: that would take tens of MB at a high chunk_limit.
 	type partial struct {
 		key     []byte
 		stamp   string
-		items   []string
 		arrived time.Time
 		files   int
 	}
@@ -307,8 +305,7 @@ func (chunk *Chunk) EvictOldest(keep []byte, need int) bool {
 		}
 		candidates = append(candidates, partial{
 			key:     append([]byte(nil), iter.Key()...),
-			stamp:   stamp,
-			items:   items,
+			stamp:   strings.Clone(stamp),
 			arrived: arrived,
 			files:   files,
 		})
@@ -332,7 +329,7 @@ func (chunk *Chunk) EvictOldest(keep []byte, need int) bool {
 		if freed >= need {
 			break
 		}
-		for _, item := range p.items {
+		for _, item := range chunk.Get(p.key, 0) {
 			if item != "" {
 				os.Remove(path.Join(cfg.Files.Pooldir, item))
 			}
