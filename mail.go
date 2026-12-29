@@ -121,6 +121,10 @@ func validRecipient(addy string) bool {
 			return false
 		}
 	}
+	lowerDomain := strings.ToLower(domain)
+	if lowerDomain == "localhost" || strings.HasSuffix(lowerDomain, ".localhost") {
+		return false
+	}
 	for _, label := range strings.Split(domain, ".") {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
