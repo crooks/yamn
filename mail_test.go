@@ -497,3 +497,103 @@ func TestSendmailUsesSmtpSend(t *testing.T) {
 		}
 	})
 }
+
+type countingConn struct {
+	net.Conn
+	n *int64
+}
+
+func (c *countingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	*c.n += int64(n)
+	return n, err
+}
+
+// TestSmtpSendReplyLimit checks that smtpSend stops reading once the server
+// sends more than maxSMTPReplies bytes in a session.
+func TestSmtpSendReplyLimit(t *testing.T) {
+	setupTestConfig(t)
+	cfg.Mail.SMTPRelay = "localhost"
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	var delivered bool
+	var mu sync.Mutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		line := "220-" + strings.Repeat("x", 58) + "\r\n"
+		for i := 0; i < 32768; i++ { // 2 MiB finite greeting
+			if _, err := io.WriteString(conn, line); err != nil {
+				return
+			}
+		}
+		tp := textproto.NewConn(conn)
+		if err := tp.PrintfLine("220 fake ESMTP"); err != nil {
+			return
+		}
+		for {
+			cmd, err := tp.ReadLine()
+			if err != nil {
+				return
+			}
+			upper := strings.ToUpper(cmd)
+			switch {
+			case strings.HasPrefix(upper, "EHLO"), strings.HasPrefix(upper, "HELO"):
+				tp.PrintfLine("250 fake")
+			case strings.HasPrefix(upper, "MAIL FROM:"):
+				tp.PrintfLine("250 OK")
+			case strings.HasPrefix(upper, "RCPT TO:"):
+				tp.PrintfLine("250 OK")
+			case upper == "DATA":
+				tp.PrintfLine("354 Go ahead")
+				if _, err := tp.ReadDotBytes(); err != nil {
+					return
+				}
+				mu.Lock()
+				delivered = true
+				mu.Unlock()
+				tp.PrintfLine("250 Queued")
+			case upper == "QUIT":
+				tp.PrintfLine("221 Bye")
+				return
+			}
+		}
+	}()
+
+	var readBytes int64
+	oldDial := smtpDial
+	smtpDial = func(network, address string) (net.Conn, error) {
+		c, err := net.Dial(network, ln.Addr().String())
+		if err != nil {
+			return nil, err
+		}
+		return &countingConn{Conn: c, n: &readBytes}, nil
+	}
+	t.Cleanup(func() { smtpDial = oldDial })
+
+	_, err = smtpSend("localhost", "25", false, []byte("Subject: test\n\nbody\n"), []string{"rcpt@example.invalid"})
+	<-done
+	if err == nil {
+		t.Fatal("smtpSend should fail when server replies exceed the limit")
+	}
+	mu.Lock()
+	gotDelivered := delivered
+	mu.Unlock()
+	if gotDelivered {
+		t.Error("message was delivered despite oversized greeting")
+	}
+	const replyLimit = 1 << 20
+	if readBytes > replyLimit {
+		t.Errorf("read %d bytes, want at most %d", readBytes, replyLimit)
+	}
+}
