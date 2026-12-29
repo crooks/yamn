@@ -260,23 +260,23 @@ yamn reads a YAML configuration file.  It uses the first one it finds of:
 the file given with
 .BR --config ;
 .IP 2. 4
-the file named by the
-.B YAMNCFG
-environment variable (if it's set, the file must exist);
-.IP 3. 4
-.I yamn.yml
-in the
-.B --dir
-directory, if
-.B --dir
-is given;
-.IP 4. 4
 without
 .BR --dir ,
 OmniMix's
 .I yamn.cfg
 in the directory of the yamn program (see
 .BR OmniMix );
+.IP 3. 4
+the file named by the
+.B YAMNCFG
+environment variable (if it's set, the file must exist);
+.IP 4. 4
+.I yamn.yml
+in the
+.B --dir
+directory, if
+.B --dir
+is given;
 .IP 5. 4
 .IR ~/yamn.yml ;
 .IP 6. 4
@@ -342,10 +342,11 @@ OmniMix writes next to the program, and then:
 its files are those in that directory, as with
 .BR --dir ;
 .IP \(bu 3
-nothing is downloaded: OmniMix fetches the keyring and the stats itself,
-over Tor;
+nothing is downloaded, except with
+.BR --refresh :
+OmniMix fetches the keyring and the stats itself, over Tor;
 .IP \(bu 3
-the headers OmniMix puts into a message, From included, are sent, as with
+the headers OmniMix puts into a message, From included, go to the exit, as with
 .BR --keep-headers .
 .PP
 Another

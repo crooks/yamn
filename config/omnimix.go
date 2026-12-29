@@ -11,7 +11,7 @@ import (
 )
 
 // omnimixMark is in the comment that starts the yamn.cfg OmniMix writes.
-const omnimixMark = "omnimix"
+const omnimixMark = "created by the omnimix"
 
 // programDir returns the directory of the running program, or "" if it's
 // unknown.  Tests replace it.
@@ -55,8 +55,10 @@ func omnimixConfig() string {
 // "Name = value" lines, in any case, with # or ; comments.  An unknown option
 // gives a warning, a bad value an error.
 func (c *Config) parseOmnimix(name string, data []byte) error {
-	// OmniMix downloads the keyring and stats itself, over Tor.
+	// OmniMix downloads the keyring and stats itself, over Tor.  Its Urls
+	// section only says so, and nothing in it can turn downloads on.
 	c.Urls.Fetch = false
+	var unused string
 	options := map[string]any{
 		"general.loglevel":  &c.General.Loglevel,
 		"general.logtofile": &c.General.LogToFile,
@@ -67,9 +69,9 @@ func (c *Config) parseOmnimix(name string, data []byte) error {
 		"stats.distance":    &c.Stats.Distance,
 		"mail.outfile":      &c.Mail.Outfile,
 		"mail.smtprelay":    &c.Mail.SMTPRelay,
-		"urls.fetch":        &c.Urls.Fetch,
-		"urls.mlist2":       &c.Urls.Mlist2,
-		"urls.pubring":      &c.Urls.Pubring,
+		"urls.fetch":        &unused,
+		"urls.mlist2":       &unused,
+		"urls.pubring":      &unused,
 	}
 	section := ""
 	scanner := bufio.NewScanner(bytes.NewReader(data))

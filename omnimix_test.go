@@ -74,7 +74,7 @@ func TestOmnimixClient(t *testing.T) {
 	linkOrCopy(t, self, prog)
 	cmd := exec.Command(prog, "-test.run=^TestOmnimixClient$")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HOME="+home, "YAMNCFG=",
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "YAMNCFG=",
 		"YAMN_OMNIMIX_ARGS=-m -c 8 -l middle,exit -nodummy om/1.txt")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

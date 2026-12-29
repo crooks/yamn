@@ -336,6 +336,13 @@ func (f *Flags) findConfig() (string, error) {
 		}
 		return f.Config, nil
 	}
+	// Before $YAMNCFG: another configuration could download files past
+	// OmniMix's Tor connection.
+	if f.Dir == "" {
+		if cfgFile := omnimixConfig(); cfgFile != "" {
+			return cfgFile, nil
+		}
+	}
 	if env := os.Getenv("YAMNCFG"); env != "" {
 		if !exists(env) {
 			return "", fmt.Errorf("YAMNCFG=%s: no such file", env)
@@ -348,10 +355,6 @@ func (f *Flags) findConfig() (string, error) {
 		if cfgFile := path.Join(f.Dir, "yamn.yml"); exists(cfgFile) {
 			return cfgFile, nil
 		}
-	} else if cfgFile := omnimixConfig(); cfgFile != "" {
-		// Before the home directory: another configuration could download
-		// files past OmniMix's Tor connection.
-		return cfgFile, nil
 	}
 	// Look for a yamn.yml in the user's homedir
 	if home, err := os.UserHomeDir(); err == nil {

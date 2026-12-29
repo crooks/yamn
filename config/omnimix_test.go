@@ -30,10 +30,11 @@ func setProgramDir(t *testing.T, content string) (dir string) {
 }
 
 // TestOmnimixConfig checks that the yamn.cfg OmniMix writes next to the
-// program is used, ahead of ~/yamn.yml.
+// program is used, ahead of $YAMNCFG and ~/yamn.yml.
 func TestOmnimixConfig(t *testing.T) {
 	_, home := isolateConfigLookup(t)
 	writeConfigFile(t, filepath.Join(home, "yamn.yml"))
+	t.Setenv("YAMNCFG", writeConfigFile(t, filepath.Join(t.TempDir(), "env.yml")))
 	dir := setProgramDir(t, testOmnimixCfg)
 	f := &Flags{}
 	c, err := f.ParseConfig()
@@ -82,24 +83,24 @@ func TestOmnimixConfigNotUsed(t *testing.T) {
 			t.Errorf("%+v: got config %q, %v; want %q", tt.f, c.Files.Config, err, tt.want)
 		}
 	}
-	setProgramDir(t, "# my old config\n[Urls]\nFetch = no\n# not from OmniMix\n")
+	setProgramDir(t, "# Not for OmniMix\n[Urls]\nFetch = no\n# created by the OmniMix proxy server\n")
 	if got, err := (&Flags{}).findConfig(); err != nil || got != homeCfg {
 		t.Errorf("Another yamn.cfg: got %q, %v; want %q", got, err, homeCfg)
 	}
 }
 
 // TestOmnimixConfigValues checks bad values and unknown options, and that
-// nothing is downloaded when urls.fetch is missing.
+// the file can't turn downloads on.
 func TestOmnimixConfigValues(t *testing.T) {
 	isolateConfigLookup(t)
-	const mark = "# OmniMix\n"
-	for _, bad := range []string{"[Urls]\nFetch = maybe\n", "[Stats]\nMaxLat = 1h\n", "[Stats]\nMinRel\n", "[Stats]\nMinRel = 101\n"} {
+	const mark = "# auto-created by the OmniMix proxy server\n"
+	for _, bad := range []string{"[Mail]\nOutFile = maybe\n", "[Stats]\nMaxLat = 1h\n", "[Stats]\nMinRel\n", "[Stats]\nMinRel = 101\n"} {
 		setProgramDir(t, mark+bad)
 		if _, err := (&Flags{}).ParseConfig(); err == nil {
 			t.Errorf("%q should be an error", bad)
 		}
 	}
-	setProgramDir(t, mark+"[Stats]\nMinRell = 90\n")
+	setProgramDir(t, mark+"[Urls]\nFetch = yes\n[Stats]\nMinRell = 90\n")
 	c, err := (&Flags{}).ParseConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +109,6 @@ func TestOmnimixConfigValues(t *testing.T) {
 		t.Errorf("Expected a warning about stats.minrell, got %q", c.Warnings)
 	}
 	if c.Urls.Fetch {
-		t.Error("urls.fetch should be off by default")
+		t.Error("urls.fetch should stay off")
 	}
 }

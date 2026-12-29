@@ -15,7 +15,7 @@ func TestNumCopies(t *testing.T) {
 		{1, 2, 1},
 		{0, 0, 1}, // never zero copies
 		{8, 2, 8}, // as OmniMix asks for
-		{11, 2, maxCopies},
+		{11, 2, 10},
 		{0, 12, maxCopies},
 		{-1, 2, 2},
 	} {
