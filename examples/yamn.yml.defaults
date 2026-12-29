@@ -60,8 +60,9 @@ files:
     # exit, nor replies to remailer-* requests. One address, "@domain" or
     # "@*.domain" per line, "#" starts a comment. "@example.com" blocks only
     # that domain, "@*.example.com" only its subdomains (list both to block
-    # all). Read for every message, so edits apply immediately. A missing
-    # file blocks nobody.
+    # all). Blocking "user@domain" also blocks "user+tag@domain", and blocking
+    # a ".onion" address or domain also matches its subdomains. Read for every
+    # message, so edits apply immediately. A missing file blocks nobody.
     dest_block: dest.blk
     # Remailer keys, names and addresses as first seen, and changes held by
     # urls.key_pinning. Written by yamn; list it with "yamn --pins".

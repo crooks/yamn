@@ -229,8 +229,10 @@ func readDestBlock(filename string) (map[string]bool, error) {
 // destBlocked reports whether addy matches the block list: the full address,
 // "@domain" for exactly that domain, or "@*.domain" for any subdomain of it
 // ("@*.example.com" blocks "a.example.com" and "a.b.example.com", but not
-// "example.com").  Source routes ("%") and address literals never get here:
-// headToAddy drops them (see validRecipient).
+// "example.com").  For a local part with "+tag" the bare mailbox is checked
+// too, and for a .onion subdomain its base .onion host is checked too.
+// Source routes ("%") and address literals never get here: headToAddy drops
+// them (see validRecipient).
 func destBlocked(list map[string]bool, addy string) bool {
 	addy = strings.ToLower(addy)
 	if list[addy] {
@@ -240,9 +242,26 @@ func destBlocked(list map[string]bool, addy string) bool {
 	if at < 0 {
 		return false
 	}
-	domain := addy[at+1:]
-	if list["@"+domain] {
-		return true
+	local, domain := addy[:at], addy[at+1:]
+	locals := []string{local}
+	if base, _, ok := strings.Cut(local, "+"); ok && base != "" {
+		locals = append(locals, base)
+	}
+	domains := []string{domain}
+	if base, ok := strings.CutSuffix(domain, ".onion"); ok {
+		if i := strings.LastIndexByte(base, '.'); i >= 0 && i+1 < len(base) {
+			domains = append(domains, base[i+1:]+".onion")
+		}
+	}
+	for _, d := range domains {
+		if list["@"+d] {
+			return true
+		}
+		for _, l := range locals {
+			if list[l+"@"+d] {
+				return true
+			}
+		}
 	}
 	for d := domain; ; {
 		i := strings.Index(d, ".")
