@@ -14,8 +14,9 @@ func TestNumCopies(t *testing.T) {
 		{3, 2, 3}, // flag wins
 		{1, 2, 1},
 		{0, 0, 1}, // never zero copies
-		{9, 2, maxCopies},
-		{0, 7, maxCopies},
+		{8, 2, 8}, // as OmniMix asks for
+		{11, 2, 10},
+		{0, 12, maxCopies},
 		{-1, 2, 2},
 	} {
 		flag.Copies, cfg.Stats.Numcopies = tt.flagCopies, tt.configCopies

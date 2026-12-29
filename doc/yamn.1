@@ -22,7 +22,7 @@ is expected to contain a message complete with mail headers.
 .TP
 .B "-c, --copies=\fInum"
 When operating in client mode, define how many copies of each message should be
-sent (1 to 5).  Multiple copies share the same exit-remailer which retains a list of
+sent (1 to 10).  Multiple copies share the same exit-remailer which retains a list of
 processed Packet-IDs, ensuring that only a single copy is delivered.  This setting overrides the
 config option
 .B "stats.num_copies"
@@ -233,7 +233,7 @@ built only gives a warning.
 yamn refuses to run as root, and on Windows as an administrator (run as
 administrator, as SYSTEM, or with UAC off), and exits with 1; only
 .B --version
-works.  It never needs those rights: it listens on no port and only
+works.  Under Wine it can't tell, and runs.  It never needs those rights: it listens on no port and only
 writes its own files.  A remailer reads mail sent by anyone, so a bug in
 it should reach no more than those files.
 .B --i-am-root
@@ -260,19 +260,26 @@ yamn reads a YAML configuration file.  It uses the first one it finds of:
 the file given with
 .BR --config ;
 .IP 2. 4
+without
+.BR --dir ,
+OmniMix's
+.I yamn.cfg
+in the directory of the yamn program (see
+.BR OmniMix );
+.IP 3. 4
 the file named by the
 .B YAMNCFG
 environment variable (if it's set, the file must exist);
-.IP 3. 4
+.IP 4. 4
 .I yamn.yml
 in the
 .B --dir
 directory, if
 .B --dir
 is given;
-.IP 4. 4
-.IR ~/yamn.yml ;
 .IP 5. 4
+.IR ~/yamn.yml ;
+.IP 6. 4
 .IR /etc/yamn.yml .
 .PP
 A
@@ -325,6 +332,26 @@ yamn ignores a key in
 whose remailer name isn't made of lowercase letters and digits, or whose
 address isn't a single local@domain of at most 52 characters.  Keys that share
 a name but not the address, or the address but not the name, are ignored too.
+.SS OmniMix
+yamn can replace the
+.I yamn.exe
+of OmniMix, a mail proxy for Windows.  yamn uses the
+.I yamn.cfg
+OmniMix writes next to the program, and then:
+.IP \(bu 3
+its files are those in that directory, as with
+.BR --dir ;
+.IP \(bu 3
+nothing is downloaded, except with
+.BR --refresh :
+OmniMix fetches the keyring and the stats itself, over Tor;
+.IP \(bu 3
+the headers OmniMix puts into a message, From included, go to the exit, as with
+.BR --keep-headers .
+.PP
+Another
+.I yamn.cfg
+(yamn's own format before 0.2.5) is not used.
 .SS Stale statistics
 Statistics older than
 .B stats.stale_hours
@@ -595,6 +622,10 @@ the
 .B --dir
 directory, if given;
 .IP 2. 4
+else the directory of OmniMix's
+.IR yamn.cfg ,
+if that is the config file;
+.IP 3. 4
 else the directory of the config file, if it was given with
 .B --config
 or
@@ -602,7 +633,7 @@ or
 If that directory has none of yamn's files (pubring.mix, secring.mix, the
 pool) but the current directory has, the current directory is used, as in
 earlier versions, with a warning;
-.IP 3. 4
+.IP 4. 4
 else the current directory, with a warning: a pubring.mix put there by
 someone else would be used.
 .PP

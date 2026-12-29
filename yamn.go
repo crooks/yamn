@@ -27,7 +27,7 @@ const (
 	version        string = upstreamVersion + "+gw1"
 	dayLength      int    = 24 * 60 * 60 // Day in seconds
 	maxFragLength         = 17910
-	maxCopies             = 5
+	maxCopies             = 10 // OmniMix sends 6 to 8 by default
 	base64LineWrap        = 64
 	rfc5322date           = "Mon, 2 Jan 2006 15:04:05 -0700"
 	shortdate             = "2 Jan 2006"

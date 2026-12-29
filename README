@@ -27,6 +27,13 @@ without it to the directory of the --config or $YAMNCFG file.  Otherwise
 current directory, and yamn warns about it.
 yamn --debug prints the configuration in effect.
 
+With OmniMix (Windows):-
+Build yamn for Windows (GOOS=windows GOARCH=amd64 go build) and replace
+yamn.exe in OmniMix's mix directory with it, after making a copy of the old
+one.  Needs Windows 10 or later.  yamn reads the yamn.cfg OmniMix writes there
+and downloads nothing itself.  On Windows it refuses to run as an
+administrator, so start OmniMix as a normal user.
+
 Examples:-
 
 Send an anonymous email
