@@ -79,6 +79,43 @@ func TestProcessMailRejectsNonYamn(t *testing.T) {
 	}
 }
 
+// TestProcessMailReadLimit checks that processMail stops reading a Maildir
+// file after maxMaildirRead bytes, moving a mail with more than that in
+// front of the packet to .rejected whole while decoding an ordinary packet.
+func TestProcessMailReadLimit(t *testing.T) {
+	_, exit := setupRoundTrip(t)
+	pool := actAs(t, exit, true)
+	cfg.Files.Maildir = filepath.Join(t.TempDir(), "Maildir")
+	dir := maildir.Dir(cfg.Files.Maildir)
+	if err := dir.Create(); err != nil {
+		t.Fatal(err)
+	}
+
+	big := new(bytes.Buffer)
+	big.WriteString("To: " + exit.address + "\nSubject: yamn\n\n")
+	big.Write(bytes.Repeat([]byte("padding line\n"), (1<<20)/13+100))
+	armor(big, encodeTestMsg([]byte("Too far into the mail"), exit))
+	bigBytes := big.Bytes()
+	deliverMail(t, dir, bigBytes)
+
+	small := new(bytes.Buffer)
+	small.WriteString("To: " + exit.address + "\nSubject: yamn\n\n")
+	armor(small, encodeTestMsg([]byte("Normal packet"), exit))
+	deliverMail(t, dir, small.Bytes())
+
+	if err := processMail(exit.secring); err != nil {
+		t.Fatalf("processMail failed: %s", err)
+	}
+	rejected := dirFiles(t, filepath.Join(cfg.Files.Maildir, ".rejected", "cur"))
+	if len(rejected) != 1 || len(rejected[0]) != len(bigBytes) {
+		t.Fatalf("Expected the oversized mail whole in .rejected (%d bytes), got %d files", len(bigBytes), len(rejected))
+	}
+	delivered := poolFiles(t, pool, "m")
+	if len(delivered) != 1 || !bytes.HasSuffix(delivered[0], []byte("Normal packet")) {
+		t.Fatalf("Expected only the normal packet delivered, got %d pooled messages", len(delivered))
+	}
+}
+
 func TestExpireRejected(t *testing.T) {
 	setupTestConfig(t)
 	cfg.Files.Maildir = filepath.Join(t.TempDir(), "Maildir")
