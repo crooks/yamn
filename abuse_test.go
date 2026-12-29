@@ -12,7 +12,12 @@ import (
 
 func TestDestBlock(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "dest.blk")
-	content := "# Opted out\nalice@example.invalid\n  BOB@Example.invalid  \n\n@blocked.invalid\n@*.wild.invalid\n"
+	onion := strings.Repeat("a", 56) + ".onion"
+	onion2 := strings.Repeat("b", 56) + ".onion"
+	content := "# Opted out\nalice@example.invalid\n  BOB@Example.invalid  \n" +
+		"tagged+only@example.invalid\n+lead@example.invalid\n\n" +
+		"@blocked.invalid\n@*.wild.invalid\n" +
+		"carol@" + onion + "\n@" + onion2 + "\n"
 	if err := os.WriteFile(file, []byte(content), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -21,18 +26,33 @@ func TestDestBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for addy, want := range map[string]bool{
-		"alice@example.invalid":       true,
-		"Alice@EXAMPLE.invalid":       true,
-		"bob@example.invalid":         true,
-		"anyone@blocked.invalid":      true,
-		"carol@example.invalid":       false,
-		"someone@sub.blocked.invalid": false, // only the exact domain
-		"someone@notblocked.invalid":  false,
-		"someone@a.wild.invalid":      true, // @*.domain: any subdomain
-		"someone@a.b.wild.invalid":    true,
-		"someone@wild.invalid":        false, // but not the domain itself
-		"someone@notwild.invalid":     false,
-		"# opted out":                 false,
+		"alice@example.invalid":        true,
+		"Alice@EXAMPLE.invalid":        true,
+		"alice+tag@example.invalid":    true,
+		"Alice+A+B@Example.invalid":    true,
+		"bob@example.invalid":          true,
+		"tagged+only@example.invalid":  true,
+		"tagged@example.invalid":       false, // tagged entry blocks only that tag
+		"tagged+other@example.invalid": false,
+		"+lead@example.invalid":        true,
+		"+other@example.invalid":       false, // leading "+" has no mailbox before it
+		"anyone@blocked.invalid":       true,
+		"carol@example.invalid":        false,
+		"someone@sub.blocked.invalid":  false, // only the exact domain
+		"someone@notblocked.invalid":   false,
+		"someone@a.wild.invalid":       true, // @*.domain: any subdomain
+		"someone@a.b.wild.invalid":     true,
+		"someone@wild.invalid":         false, // but not the domain itself
+		"someone@notwild.invalid":      false,
+		"carol@" + onion:               true,
+		"carol@sub." + onion:           true,
+		"carol+tag@a.b." + onion:       true,
+		"dave@sub." + onion:            false,
+		"anyone@" + onion2:             true,
+		"anyone@sub." + onion2:         true,
+		"anyone@a.b." + onion2:         true,
+		"anyone@sub.other.onion":       false,
+		"# opted out":                  false,
 	} {
 		if got := destBlocked(list, addy); got != want {
 			t.Errorf("destBlocked(%q) = %v, want %v", addy, got, want)
