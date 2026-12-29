@@ -103,7 +103,8 @@ func TestPartialChunkLimit(t *testing.T) {
 }
 
 // TestPartialChunkLimitOrphans checks that chunk files without a record
-// cost no partial message: one that wouldn't make room isn't dropped.
+// cost no partial message: if dropping all other partial messages still
+// wouldn't make room, none of them is dropped.
 func TestPartialChunkLimitOrphans(t *testing.T) {
 	pool := setupChunkDb(t)
 	cfg.Remailer.ChunkLimit = 3
@@ -113,13 +114,13 @@ func TestPartialChunkLimitOrphans(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"porphan1", "porphan2"} {
+	for _, name := range []string{"porphan1", "porphan2", "porphan3"} {
 		if err := os.WriteFile(filepath.Join(pool, name), []byte("x"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := smtpMethod([]byte("chunk"), testFinal(1, 3)); err == nil {
-		t.Error("a chunk should be refused when dropping one message isn't enough")
+		t.Error("a chunk should be refused when dropping all tracked messages isn't enough")
 	}
 	for _, f := range []*slotFinal{a1, b1} {
 		if items := ChunkDb.Get(f.getMessageID(), 3); countEmpty(items) != 2 {
@@ -196,5 +197,45 @@ func TestEvictCountsExistingFiles(t *testing.T) {
 	}
 	if items := ChunkDb.Get(a1.getMessageID(), 3); countEmpty(items) != 1 {
 		t.Errorf("the record should stay, got %q", items)
+	}
+}
+
+// TestEvictLoweredChunkLimit checks that when chunk_limit is lowered below
+// the stored count, EvictOldest drops enough oldest partials to accept a
+// new chunk while keeping the newest partials.
+func TestEvictLoweredChunkLimit(t *testing.T) {
+	pool := setupChunkDb(t)
+	cfg.Remailer.ChunkLimit = 10
+	a1, b1, c1, d1 := testFinal(1, 3), testFinal(1, 3), testFinal(1, 3), testFinal(1, 3)
+	base := time.Now().Add(-time.Minute)
+	for i, f := range []*slotFinal{a1, b1, c1, d1} {
+		if err := smtpMethod([]byte("chunk"), f); err != nil {
+			t.Fatal(err)
+		}
+		items := ChunkDb.Get(f.getMessageID(), 3)
+		ts := base.Add(time.Duration(i) * 10 * time.Second)
+		if err := os.Chtimes(filepath.Join(pool, items[0]), ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Lower the limit from 10 to 2 while 4 partial chunks are stored.
+	// Accepting e1 needs 4 - 2 + 1 = 3 files freed (a1, b1, c1).
+	cfg.Remailer.ChunkLimit = 2
+	e1 := testFinal(1, 3)
+	if err := smtpMethod([]byte("chunk"), e1); err != nil {
+		t.Fatalf("new chunk should be accepted after lowering chunk_limit: %s", err)
+	}
+	if n := len(poolFiles(t, pool, "p")); n != 2 {
+		t.Errorf("expected 2 stored chunks, got %d", n)
+	}
+	for _, dropped := range []*slotFinal{a1, b1, c1} {
+		if items := ChunkDb.Get(dropped.getMessageID(), 3); countEmpty(items) != 3 {
+			t.Errorf("older partial should be dropped, got %q", items)
+		}
+	}
+	for _, kept := range []*slotFinal{d1, e1} {
+		if items := ChunkDb.Get(kept.getMessageID(), 3); countEmpty(items) != 2 {
+			t.Errorf("newest partial should stay, got %q", items)
+		}
 	}
 }
