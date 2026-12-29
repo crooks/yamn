@@ -91,6 +91,19 @@ func headToAddy(h mail.Header, header string) (addys []string) {
 	return
 }
 
+// namesAddress reports whether a To, Cc or Bcc header has an address in it,
+// valid or not.
+func namesAddress(h mail.Header) bool {
+	for _, k := range []string{"To", "Cc", "Bcc"} {
+		for _, v := range h[k] {
+			if strings.Contains(v, "@") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // validRecipient reports whether addy is a plain ASCII address that is safe
 // to pass to RCPT TO and to match against the block list: one "@", a
 // dot-atom local part and a host name.  mail.ParseAddress returns a quoted
@@ -527,10 +540,12 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	// Bcc recipients get the message, but the Bcc header itself is removed
 	// by filterHeaders below so other recipients don't see them.
 	sendTo = uniqueAddresses(append(sendTo, headToAddy(msg.Header, "Bcc")...))
+	mailed := namesAddress(msg.Header)
 	filterHeaders(msg.Header)
 	// With news.server set, a message for no mail address but with a
-	// Newsgroups header is posted.
-	if len(sendTo) == 0 && cfg.News.Server != "" && msg.Header.Get("Newsgroups") != "" {
+	// Newsgroups header is posted.  A mail whose addresses are all invalid
+	// isn't: it may be private.
+	if len(sendTo) == 0 && !mailed && cfg.News.Server != "" && msg.Header.Get("Newsgroups") != "" {
 		return postPoolMessage(filename, content, msg)
 	}
 	if len(sendTo) == 0 {
