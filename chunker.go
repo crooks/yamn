@@ -6,6 +6,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -274,48 +275,72 @@ func firstArrival(items []string) (first time.Time, n int) {
 	return
 }
 
-// EvictOldest deletes the partial message that arrived first, apart from
-// keep, and its chunk files.  The stamp is a day: among equal ones the
-// oldest chunk file decides.  How many chunks a message has or misses
+// EvictOldest deletes the oldest partial messages apart from keep until at
+// least need chunk files are freed.  The stamp is a day: among equal ones
+// the oldest chunk file decides.  How many chunks a message has or misses
 // doesn't count, as a sender chooses both.  It deletes nothing and returns
-// false if there is none, or if that message has fewer than need chunk
+// false if all other partial messages together have fewer than need chunk
 // files.
 func (chunk *Chunk) EvictOldest(keep []byte, need int) bool {
-	var oldKey []byte
-	var oldStamp string
-	var oldItems []string
-	var oldTime time.Time
-	var oldFiles int
+	if need <= 0 {
+		return true
+	}
+	type partial struct {
+		key     []byte
+		stamp   string
+		items   []string
+		arrived time.Time
+		files   int
+	}
+	var candidates []partial
+	total := 0
 	iter := chunk.db.NewIterator(nil, nil)
 	for iter.Next() {
 		if bytes.Equal(iter.Key(), keep) {
 			continue
 		}
 		stamp, items := chunkItems(iter.Value())
-		if oldKey != nil && stamp > oldStamp {
-			continue
-		}
 		arrived, files := firstArrival(items)
 		if arrived.IsZero() {
 			// No chunk file, so dropping it would free nothing
 			continue
 		}
-		if oldKey == nil || stamp < oldStamp || arrived.Before(oldTime) {
-			oldKey = append([]byte(nil), iter.Key()...)
-			oldStamp, oldItems, oldTime, oldFiles = stamp, items, arrived, files
-		}
+		candidates = append(candidates, partial{
+			key:     append([]byte(nil), iter.Key()...),
+			stamp:   stamp,
+			items:   items,
+			arrived: arrived,
+			files:   files,
+		})
+		total += files
 	}
 	iter.Release()
-	if oldKey == nil || oldFiles < need {
+	if total < need {
 		return false
 	}
-	for _, item := range oldItems {
-		if item != "" {
-			os.Remove(path.Join(cfg.Files.Pooldir, item))
+	slices.SortFunc(candidates, func(a, b partial) int {
+		if c := strings.Compare(a.stamp, b.stamp); c != 0 {
+			return c
 		}
+		if c := a.arrived.Compare(b.arrived); c != 0 {
+			return c
+		}
+		return bytes.Compare(a.key, b.key)
+	})
+	freed := 0
+	for _, p := range candidates {
+		if freed >= need {
+			break
+		}
+		for _, item := range p.items {
+			if item != "" {
+				os.Remove(path.Join(cfg.Files.Pooldir, item))
+			}
+		}
+		chunk.Delete(p.key)
+		log.Infof("chunk_limit reached: dropped the partial message %x", p.key)
+		freed += p.files
 	}
-	chunk.Delete(oldKey)
-	log.Infof("chunk_limit reached: dropped the partial message %x", oldKey)
 	return true
 }
 
