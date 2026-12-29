@@ -161,6 +161,28 @@ func TestNewsRefused(t *testing.T) {
 	}
 }
 
+// TestNewsInvalidRecipient checks that a mail isn't posted because none of
+// its addresses is valid.
+func TestNewsInvalidRecipient(t *testing.T) {
+	final := "240 posted"
+	got := setupNews(t, &final)
+	for _, h := range []string{"To: bob@[192.0.2.1]", "Cc: bob@exa_mple.org", "Bcc: bob@", "To: <bob@example.org"} {
+		del, err := postFile(t, h+"\nNewsgroups: alt.test\nSubject: hi\n\nprivate\n")
+		if err == nil || !del {
+			t.Errorf("%s: del=%v err=%v, want it dropped with an error", h, del, err)
+		}
+	}
+	select {
+	case a := <-got:
+		t.Errorf("posted: %q", a)
+	default:
+	}
+	// A To without an address, as some programs write it, still posts.
+	if _, err := postFile(t, "To: undisclosed-recipients:;\nNewsgroups: alt.test\nSubject: hi\n\nbody\n"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestNewsErrorsAndDailyLimit(t *testing.T) {
 	final := "436 try later"
 	got := setupNews(t, &final)
