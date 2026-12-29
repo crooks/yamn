@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/mail"
 	"os"
 	"path"
@@ -261,6 +262,40 @@ func poolDelete(filename string) {
 	}
 }
 
+// maxMaildirRead caps how many bytes processMail reads from one Maildir file.
+const maxMaildirRead = 1 << 20
+
+// readMaildirEntry opens a Maildir file once, parses its headers and body
+// within maxMaildirRead bytes, and closes it before returning.
+func readMaildirEntry(dir maildir.Dir, key string) (head mail.Header, msg []byte, rejectReason string, err error) {
+	filename, err := dir.Filename(key)
+	if err != nil {
+		return nil, nil, "reading message failed", err
+	}
+	f, err := os.Open(filename)
+	if err != nil {
+		return nil, nil, "reading message failed", err
+	}
+	defer f.Close()
+	mailMsg, err := mail.ReadMessage(io.LimitReader(f, maxMaildirRead))
+	if err != nil {
+		return nil, nil, "getting headers failed", err
+	}
+	head = mailMsg.Header
+	subject := strings.TrimSpace(strings.ToLower(head.Get("Subject")))
+	if strings.HasPrefix(subject, "remailer-") {
+		return head, nil, "", nil
+	}
+	msg, err = stripArmor(mailMsg.Body)
+	if err != nil {
+		return head, nil, "not a yamn message", err
+	}
+	if msg == nil {
+		return head, nil, "dearmor returned zero bytes", nil
+	}
+	return head, msg, "", nil
+}
+
 // processMail reads the Remailer's Maildir and processes the content
 func processMail(secret *keymgr.Secring) (err error) {
 	dir := maildir.Dir(cfg.Files.Maildir)
@@ -287,12 +322,15 @@ func processMail(secret *keymgr.Secring) (err error) {
 	)
 	// Increment inbound Email counter
 	stats.inMail.Add(int64(newMsgs))
-	// Fetch headers for each Maildir key
-	var head mail.Header
 	for _, key := range keys {
-		head, err = dir.Header(key)
-		if err != nil {
-			rejectMail(dir, key, "getting headers failed", err)
+		head, msg, rejectReason, rerr := readMaildirEntry(dir, key)
+		if rejectReason != "" {
+			if rejectReason == "not a yamn message" {
+				// From and Subject (often a bounce of delivered mail, quoting
+				// its recipient) only at trace level.
+				log.Tracef("%s: not a yamn message, From=%q, Subject=%q", key, head.Get("From"), head.Get("Subject"))
+			}
+			rejectMail(dir, key, rejectReason, rerr)
 			continue
 		}
 		// The Subject determines if the message needs remailer-foo handling
@@ -314,27 +352,6 @@ func processMail(secret *keymgr.Secring) (err error) {
 				)
 			}
 			// Nothing else to do, move on to the next message
-			continue
-		}
-		// It's not a remailer-foo request so assume a remailer message
-		var mailMsg *mail.Message
-		mailMsg, err := dir.Message(key)
-		if err != nil {
-			rejectMail(dir, key, "reading message failed", err)
-			continue
-		}
-		var msg []byte
-		// Convert the armored Yamn message to its byte components
-		msg, err = stripArmor(mailMsg.Body)
-		if err != nil {
-			// From and Subject (often a bounce of delivered mail, quoting
-			// its recipient) only at trace level.
-			log.Tracef("%s: not a yamn message, From=%q, Subject=%q", key, head.Get("From"), head.Get("Subject"))
-			rejectMail(dir, key, "not a yamn message", err)
-			continue
-		}
-		if msg == nil {
-			rejectMail(dir, key, "dearmor returned zero bytes", nil)
 			continue
 		}
 		err = decodeSafely(msg, secret)
