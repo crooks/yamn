@@ -13,7 +13,8 @@ before it was listed; they also reopened Y-48. Y-61 comes from the review
 of the Y-59 fix. Y-66 and Y-68 to Y-72 come from outside reviews
 (Gemini, 2026-12-11), Y-67 from those of 2026-11-23; Y-73 was found by
 go-echolot, Y-74 to Y-76 come from an outside review (2026-12-23), and
-Y-77 from one of 2026-12-25 and Y-78 from one of 2026-12-28.
+Y-77 from one of 2026-12-25 and Y-78 from one of 2026-12-28. Y-79 was
+found by a load test.
 Each status line names the tests that came with the fix.
 
 | ID | Severity | Summary | Status |
@@ -96,6 +97,7 @@ Each status line names the tests that came with the fix.
 | [Y-76](#y-76-smtp-auth-fails-on-most-loopback-addresses) | Low | SMTP AUTH fails on most loopback addresses | fixed (`be05e5a`, #104) |
 | [Y-77](#y-77-after-a-full-disk-every-packet-is-lost-until-a-restart) | Medium | After a full disk every packet is lost until a restart | fixed (`846bba7`, #107) |
 | [Y-78](#y-78-exit-header-checks-miss-header-names-and-a-second-subject) | Medium | Exit header checks miss header names and a second Subject | fixed (`2dec343`) |
+| [Y-79](#y-79-chunk_limit-is-too-low-for-many-large-messages-at-once) | Medium | `chunk_limit` is too low for many large messages at once | fixed (`9888ddf`) |
 
 ---
 
@@ -1516,6 +1518,23 @@ Each status line names the tests that came with the fix.
 - **Status:** fixed in `2dec343` (branch `fix/78-header-names`). Tests:
   `TestMailPoolFileBareCRHeader`, `TestStripClientHeadersBareCR`,
   `TestNewsRefused`.
+
+### Y-79: `chunk_limit` is too low for many large messages at once
+
+- **Where:** `config/config.go` (default of `remailer.chunk_limit`),
+  `utils.go` (`readDir`).
+- **Impact:** a 1 MB message has 56 chunks, so 1000 partial chunks hold no
+  more than 18 nearly complete ones. With more on their way to one exit, new
+  chunks push out older partial messages.
+- **Fix:** a default of 10000 (about 200 MB on disk). Chunks are counted
+  without a stat call per file, as the count runs for every new chunk. A
+  larger flood still pushes older messages out (Y-74).
+- **Fields:** harm: data loss; who: any senders, together; conditions: an
+  exit with the default config; verdict: fix soon.
+- **Found:** load test on the Docker test network (2026-12-28): of 500
+  messages of 1 MB sent within an hour through four exits, 246 were lost.
+- **Status:** fixed in `9888ddf` (branch `fix/79-chunk-limit`). Test:
+  `TestExampleDefaults`.
 
 ## Info
 

@@ -277,10 +277,10 @@ remailer:
     id_expire: 16
     # Days a partly received multi-chunk message is kept
     chunk_expire: 7
-    # Most chunks (up to 18 kB each) kept from partly received messages.
-    # While it's reached, only chunks that complete a message are kept; 0
-    # means no limit
-    chunk_limit: 1000
+    # Most chunks (up to 18 kB each) kept from partly received messages, about
+    # 200 MB on disk. While it's reached, a new chunk drops the partly
+    # received message that arrived first; 0 means no limit
+    chunk_limit: 10000
     # Reject packets older than this many days
     max_age: 14
     # Days a remailer key is valid, and how long it's kept after expiring
