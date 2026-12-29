@@ -878,6 +878,20 @@ func secureTransport(host string) bool {
 	return isLoopbackHost(host) || isOnion(host)
 }
 
+// maxSMTPReplies caps the bytes smtpSend reads in one session, including
+// the TLS handshake after STARTTLS.
+const maxSMTPReplies = 1 << 20
+
+// limitConn is a net.Conn whose Read stops after a fixed number of bytes.
+type limitConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *limitConn) Read(p []byte) (int, error) {
+	return c.r.Read(p)
+}
+
 // smtpSend delivers payload to sendTo through the SMTP server at relay:port.
 // directMX is true when relay is the recipients' MX rather than the
 // configured relay.  It returns the recipients that are done with, and an
@@ -912,6 +926,7 @@ func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string
 	if err = conn.SetDeadline(time.Now().Add(smtpTimeout)); err != nil {
 		return
 	}
+	conn = &limitConn{Conn: conn, r: io.LimitReader(conn, maxSMTPReplies)}
 
 	client, err := smtp.NewClient(conn, relay)
 	if err != nil {
