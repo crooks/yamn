@@ -121,12 +121,13 @@ func (r Remailer) changeID() string {
 // were downloaded, and how many pingers list a name at an address.
 type sightings struct {
 	times  map[string][]time.Time // one per pinger that lists it
+	votes  map[string]*keyVote    // what these pingers say about it
 	named  map[[2]string]int      // by address and name, whatever the key
 	quorum int
 }
 
 func newSightings(quorum int) sightings {
-	return sightings{times: make(map[string][]time.Time), named: make(map[[2]string]int), quorum: quorum}
+	return sightings{times: make(map[string][]time.Time), votes: make(map[string]*keyVote), named: make(map[[2]string]int), quorum: quorum}
 }
 
 // add notes the entries of one pinger's keyring.
@@ -137,6 +138,11 @@ func (s sightings) add(rems []Remailer, fetched time.Time) {
 		if id := r.changeID(); !seen[id] {
 			seen[id] = true
 			s.times[id] = append(s.times[id], fetched)
+			if s.votes[id] == nil {
+				s.votes[id] = &keyVote{rem: r, headers: make(map[string][]string)}
+			}
+			h := r.header()
+			s.votes[id].headers[h] = append(s.votes[id].headers[h], "")
 		}
 		if n := [2]string{r.Address, r.name}; !named[n] {
 			named[n] = true
@@ -154,6 +160,15 @@ func (s sightings) latest(id string) time.Time {
 	}
 	slices.SortFunc(times, func(a, b time.Time) int { return b.Compare(a) })
 	return times[s.quorum-1]
+}
+
+// entry returns the entry id as most of the pingers that list it have it, and
+// false if they're fewer than a quorum.
+func (s sightings) entry(id string) (Remailer, bool) {
+	if len(s.times[id]) < s.quorum {
+		return Remailer{}, false
+	}
+	return pickHeader(s.votes[id]), true
 }
 
 // LoadPins reads the pin file.  A missing file gives an empty store.
@@ -415,17 +430,9 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now time.Time, seen sigh
 			s.Held[r.changeID()].LastSeen = now
 		}
 	}
-	listed := func(addr, name, keyid string) (Remailer, bool) {
-		for _, r := range byAddr[addr] {
-			if r.name == name && hex.EncodeToString(r.Keyid) == keyid {
-				return r, true
-			}
-		}
-		return Remailer{}, false
-	}
 	// Pinned keys that are still published.
 	for addr, p := range s.Pins {
-		if _, ok := listed(addr, p.Name, p.Keyid); ok {
+		if slices.ContainsFunc(byAddr[addr], func(r Remailer) bool { return r.changeID() == changeID(addr, p.Keyid, p.Name) }) {
 			p.LastSeen = now
 		}
 	}
@@ -538,8 +545,9 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now time.Time, seen sigh
 				"yamn --pin-accept %s uses it now.", r.name, addr, h.Reason, state, keyid)
 			note(true, "%s", msg)
 			// A key change while the pinned key is still published: use that.
+			// The merged keyring only has the newer one.
 			if pin != nil && pin.Name == r.name && owner == nil {
-				if old, ok := listed(addr, pin.Name, pin.Keyid); ok {
+				if old, ok := seen.entry(changeID(addr, pin.Keyid, pin.Name)); ok {
 					use = append(use, old)
 					continue
 				}

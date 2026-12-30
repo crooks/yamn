@@ -1,6 +1,7 @@
 package keymgr
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,5 +60,71 @@ func TestPinSightingNeedsDownload(t *testing.T) {
 	load(testKey{}, now)
 	if p.HasHeld() {
 		t.Error("not accepted after a second download")
+	}
+}
+
+// TestPinHeldSources checks that a remailer whose new key is held stays in use
+// with the pinned one while enough pingers list that, although the merged
+// keyring only has the newer one.
+func TestPinHeldSources(t *testing.T) {
+	day := func(d int) string { return time.Now().UTC().AddDate(0, 0, d).Format(date_format) }
+	old := testKey{name: "alpha", addr: "alpha@example.org", seed: 10, from: day(-2), to: day(12)}
+	repl := testKey{name: "alpha", addr: "alpha@example.org", seed: 11, from: day(0), to: day(14)}
+	middle := old
+	middle.caps = "M"
+	for _, tt := range []struct {
+		name    string
+		mode    PinMode
+		pingers []testKey
+		want    string // keyid
+		held    bool
+	}{
+		{"hold", PinHold, []testKey{middle, old, old, repl, repl}, old.keyid(), true},
+		{"hold, too few", PinHold, []testKey{old, repl, repl}, "", true},
+		{"warn", PinWarn, []testKey{old, old, repl, repl}, repl.keyid(), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pub, pinFile := filepath.Join(dir, "pubring.mix"), filepath.Join(dir, "keypins.json")
+			p := NewPubring(pub, filepath.Join(dir, "mlist2.txt"))
+			p.SetPinning(pinFile, tt.mode)
+			load := func(pingers ...testKey) {
+				t.Helper()
+				var files []PingerFiles
+				var sources []KeySource
+				for _, k := range pingers {
+					files = append(files, PingerFiles{Name: "p", Pubring: testPubring(k)})
+					sources = append(sources, KeySource{Pubring: testPubring(k), Fetched: time.Now()})
+				}
+				p.SetSources(2, func() []KeySource { return sources })
+				pins, err := LoadPins(pinFile)
+				if err != nil {
+					t.Fatal(err)
+				}
+				merged := MergePingers(files, 2, 24, false, pins.Names(), time.Now()).Pubring
+				if err := os.WriteFile(pub, merged, 0644); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.ImportPubring(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			load(old, old)
+			load(tt.pingers...)
+			r, err := p.Get("alpha")
+			if got := hex.EncodeToString(r.Keyid); got != tt.want || (err != nil) != (tt.want == "") {
+				t.Errorf("key %q, %v; want %q", got, err, tt.want)
+			}
+			if tt.want != "" && r.caps != "E" {
+				t.Errorf("capabilities %q, but most pingers have E", r.caps)
+			}
+			s, err := LoadPins(pinFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held := s.held(repl) != nil; held != tt.held {
+				t.Errorf("new key held: %t", held)
+			}
+		})
 	}
 }

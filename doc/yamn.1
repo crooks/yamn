@@ -643,7 +643,9 @@ key.  (A keyring merged from
 .B urls.pingers
 doesn't list expired keys unless
 .B stats.use_expired
-is set.)  If the keyring still lists the remembered key, that one is
+is set.)  If the keyring, or
+.B urls.key_quorum
+of several pingers, still lists the remembered key, that one is
 used.  The change is accepted after 24 hours if it was seen again at least
 30 minutes after it first appeared and the remembered key or name hasn't
 come back since: while the real remailer still answers the pingers, they
