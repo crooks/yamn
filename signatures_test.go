@@ -385,4 +385,8 @@ func TestRefreshKeyringStaleSigned(t *testing.T) {
 	if !strings.Contains(merged(), "alpha@example.org") {
 		t.Error("alpha, published by a and b, dropped")
 	}
+	// Nor does c say which keys are still published.
+	if n := len(pingerKeyrings()); n != 2 {
+		t.Errorf("key pinning looks at %d keyrings, want those of a and b", n)
+	}
 }

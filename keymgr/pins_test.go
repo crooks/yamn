@@ -41,7 +41,9 @@ func (pr *pinRun) at(now time.Time, keys ...testKey) (used map[string]string, he
 	if fetched.IsZero() {
 		fetched = now
 	}
-	use, held, events := pr.store.check(rems, pr.mode, now, fetched)
+	seen := newSightings(1)
+	seen.add(rems, fetched)
+	use, held, events := pr.store.check(rems, pr.mode, now, seen)
 	used = make(map[string]string)
 	for _, r := range use {
 		if _, dup := used[r.name]; dup {

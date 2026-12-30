@@ -50,9 +50,16 @@ type Pubring struct {
 	statsGenerated time.Time         // Generated timestamp on mlist2.txt file
 	pinFile        string            // Key pins (see pins.go); "" for none
 	pinMode        PinMode
-	held           map[string]string // Remailers held by pinning, by name and address: why
-	pinEvents      []PinEvent        // What pinning reported at the last import
-	fetched        func() time.Time  // When the keyring's sources were last downloaded, if not its mtime
+	held           map[string]string  // Remailers held by pinning, by name and address: why
+	pinEvents      []PinEvent         // What pinning reported at the last import
+	sources        func() []KeySource // The keyrings that the keyring is merged from, if it is
+	quorum         int                // How many of them have to list a key
+}
+
+// KeySource is a keyring as a pinger published it.
+type KeySource struct {
+	Pubring []byte
+	Fetched time.Time // when it was downloaded
 }
 
 func NewPubring(pubfile, statfile string) *Pubring {
@@ -87,12 +94,11 @@ func (p *Pubring) SetPinning(file string, mode PinMode) {
 	p.pinMode = mode
 }
 
-// SetFetched sets how to find when the keyring's sources were last
-// downloaded, for a keyring that is only rewritten when it changes (merged
-// from pingers).  Pinning counts another sighting of a held change only
-// after a new download.
-func (p *Pubring) SetFetched(fetched func() time.Time) {
-	p.fetched = fetched
+// SetSources sets how to read the pingers' keyrings, for a keyring that is
+// merged from those that quorum of them list.  It's only rewritten when it
+// changes, and doesn't say who still lists what, which pinning has to know.
+func (p *Pubring) SetSources(quorum int, sources func() []KeySource) {
+	p.quorum, p.sources = quorum, sources
 }
 
 // HasHeld reports whether pinning held a remailer at the last import.
@@ -473,13 +479,19 @@ func (p *Pubring) ImportPubring() (err error) {
 	rems = dropAmbiguous(rems, pins, stderrWarn)
 	p.held, p.pinEvents = nil, nil
 	if pins != nil {
-		fetched := stat.ModTime()
-		if p.fetched != nil {
-			if t := p.fetched(); t.After(fetched) {
-				fetched = t
+		seen := newSightings(1)
+		if p.sources == nil {
+			seen.add(rems, stat.ModTime())
+		} else {
+			seen = newSightings(p.quorum)
+			for _, src := range p.sources() {
+				entries, err := readPubring(bytes.NewReader(src.Pubring), now, p.useExpired, func(string, ...any) {})
+				if err == nil {
+					seen.add(entries, src.Fetched)
+				}
 			}
 		}
-		rems, p.held, p.pinEvents = pins.check(rems, p.pinMode, now, fetched)
+		rems, p.held, p.pinEvents = pins.check(rems, p.pinMode, now, seen)
 		if err := pins.Save(); err != nil {
 			p.pinEvents = append(p.pinEvents, PinEvent{Warn: true, Msg: fmt.Sprintf("Saving key pins: %s", err)})
 		}

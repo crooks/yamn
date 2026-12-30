@@ -194,3 +194,16 @@ func TestPinAcceptTwoMoves(t *testing.T) {
 		t.Errorf("%q is used, want the address accepted last", got)
 	}
 }
+
+// TestPinExpiryRaised checks that a pin whose key was first listed with too
+// early an end is corrected: any new key would count as a rotation.
+func TestPinExpiryRaised(t *testing.T) {
+	pi := newPinImport(t)
+	short := pi.alpha
+	short.to = time.Now().UTC().AddDate(0, 0, 1).Format(date_format)
+	pi.load(short)
+	pi.load(pi.alpha)
+	if got := pi.load(pi.forged); got != "" {
+		t.Errorf("an unexpected key is used at once: %s", got)
+	}
+}

@@ -571,7 +571,12 @@ is set.)  If the keyring still lists the remembered key, that one is
 used.  The change is accepted after 24 hours if it was seen again at least
 30 minutes after it first appeared and the remembered key or name hasn't
 come back since: while the real remailer still answers the pingers, they
-switch between its key and a forged one, and the forged one stays held.
+switch between its key and a forged one, and the forged one stays held.  With
+several pingers, seen again means new downloads from
+.B urls.key_quorum
+of them that have the change, and it stays held while any of them still lists
+the remembered key, until that expires or, for a new key, until it is a normal
+rotation.
 .B "yamn --pin-accept"
 accepts a change at once,
 .B "--pin-reject"

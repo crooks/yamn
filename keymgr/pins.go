@@ -117,6 +117,39 @@ func (r Remailer) changeID() string {
 	return changeID(r.Address, hex.EncodeToString(r.Keyid), r.name)
 }
 
+// sightings says when the entries of the pingers' keyrings, by changeID,
+// were downloaded.
+type sightings struct {
+	times  map[string][]time.Time // one per pinger that lists it
+	quorum int
+}
+
+func newSightings(quorum int) sightings {
+	return sightings{times: make(map[string][]time.Time), quorum: quorum}
+}
+
+// add notes the entries of one pinger's keyring.
+func (s sightings) add(rems []Remailer, fetched time.Time) {
+	seen := make(map[string]bool)
+	for _, r := range rems {
+		if id := r.changeID(); !seen[id] {
+			seen[id] = true
+			s.times[id] = append(s.times[id], fetched)
+		}
+	}
+}
+
+// latest returns since when a quorum's last downloads have listed the entry
+// id, or the zero time if fewer pingers do.
+func (s sightings) latest(id string) time.Time {
+	times := s.times[id]
+	if len(times) < s.quorum {
+		return time.Time{}
+	}
+	slices.SortFunc(times, func(a, b time.Time) int { return b.Compare(a) })
+	return times[s.quorum-1]
+}
+
 // LoadPins reads the pin file.  A missing file gives an empty store.
 func LoadPins(file string) (*PinStore, error) {
 	s := &PinStore{file: file}
@@ -303,8 +336,15 @@ func roundDuration(d time.Duration) string {
 	return fmt.Sprintf("%d hours", int(d.Hours()))
 }
 
+// valid reports whether the pinned key hasn't expired at now.
+func (p *Pin) valid(now time.Time) bool {
+	expires, err := time.Parse(date_format, p.Expires)
+	_, end := midnights(expires)
+	return err == nil && now.Before(end)
+}
+
 // released reports whether the held change h may be applied at now.
-func (s *PinStore) released(h *HeldChange, now time.Time) bool {
+func (s *PinStore) released(h *HeldChange, now time.Time, seen sightings) bool {
 	if now.Sub(h.Since) < pinQuarantine || h.Sightings < pinMinSightings {
 		return false
 	}
@@ -314,17 +354,27 @@ func (s *PinStore) released(h *HeldChange, now time.Time) bool {
 		}
 	}
 	for _, addr := range []string{h.Address, h.OldAddress} {
-		if p := s.Pins[addr]; addr != "" && p != nil && !p.LastSeen.Before(h.Since) {
+		p := s.Pins[addr]
+		if addr == "" || p == nil {
+			continue
+		}
+		if !p.LastSeen.Before(h.Since) {
 			return false // the old key or name is still published
+		}
+		// One of several pingers may still list it, too few for the merged
+		// keyring.  A wrong one can hold the change that way until the old
+		// key expires, but no longer.
+		if len(seen.times[changeID(p.Address, p.Keyid, p.Name)]) > 0 && p.valid(now) {
+			return false
 		}
 	}
 	return true
 }
 
 // check compares the keys of a keyring (after dropAmbiguous) with the pins
-// at now; fetched is when the keyring was downloaded.  It returns the keys
-// to use, why remailers are held (by name and address), and what to report.
-func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) (use []Remailer, held map[string]string, events []PinEvent) {
+// at now; seen says when they were downloaded.  It returns the keys to use,
+// why remailers are held (by name and address), and what to report.
+func (s *PinStore) check(rems []Remailer, mode PinMode, now time.Time, seen sightings) (use []Remailer, held map[string]string, events []PinEvent) {
 	held = make(map[string]string)
 	note := func(warn bool, format string, a ...any) {
 		events = append(events, PinEvent{Warn: warn, Msg: fmt.Sprintf(format, a...)})
@@ -386,6 +436,9 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 			continue
 		case pin != nil && pin.Name == r.name && owner == nil:
 			if pin.Keyid == keyid {
+				// The first date may have been too early: a wrong one would
+				// leave the rotation window open for as long as the key lives.
+				pin.Expires = max(pin.Expires, h.Expires)
 				use = append(use, r)
 				continue
 			}
@@ -422,13 +475,13 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 		}
 		h.Reason = strings.Join(why, "; ")
 
-		// The same change as before counts as another sighting, if the
-		// keyring was downloaded again since the last one: re-reading
-		// the same file proves nothing.
+		// The same change as before counts as another sighting, if it was
+		// downloaded again since the last one, from a quorum of pingers:
+		// re-reading the same files proves nothing.
 		if old := s.Held[h.id()]; old != nil {
 			old.OldName, old.OldAddress, old.OldKeyid, old.Reason = h.OldName, h.OldAddress, h.OldKeyid, h.Reason
 			h = old
-			if now.Sub(h.LastSighting) >= pinSightingGap && fetched.After(h.LastSighting) {
+			if now.Sub(h.LastSighting) >= pinSightingGap && seen.latest(h.id()).After(h.LastSighting) {
 				h.Sightings++
 				h.LastSighting = now
 			}
@@ -443,7 +496,7 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 			s.apply(h, now)
 			note(true, "%s (%s): %s. Using it anyway (key_pinning: warn).", r.name, addr, h.Reason)
 			use = append(use, r)
-		case s.released(h, now):
+		case s.released(h, now, seen):
 			s.apply(h, now)
 			note(true, "%s (%s): accepted after %s held: %s.", r.name, addr, roundDuration(now.Sub(h.Since)), h.Reason)
 			use = append(use, r)

@@ -16,21 +16,26 @@ func newPubring() *keymgr.Pubring {
 		p.SetPinning(cfg.Files.Keypins, mode)
 	}
 	if len(cfg.Urls.Pingers) > 0 {
-		p.SetFetched(pingersFetched)
+		p.SetSources(cfg.Urls.KeyQuorum, pingerKeyrings)
 	}
 	return p
 }
 
-// pingersFetched returns when a pinger's keyring was last downloaded: the
-// merged keyring is only rewritten when it changes.
-func pingersFetched() (newest time.Time) {
-	for _, pg := range cfg.Urls.Pingers {
-		if !validPingerName.MatchString(pg.Name) {
+// pingerKeyrings returns the pingers' keyrings as last downloaded, without
+// those that refreshKeyring doesn't merge any more, as their signature has
+// expired.
+func pingerKeyrings() (sources []keymgr.KeySource) {
+	for _, pg := range usablePingers(cfg.Urls.Pingers) {
+		file := pingerFile(cfg.Files.Pubring, pg.Name)
+		fi, err := os.Stat(file)
+		if err != nil {
 			continue
 		}
-		if fi, err := os.Stat(pingerFile(cfg.Files.Pubring, pg.Name)); err == nil && fi.ModTime().After(newest) {
-			newest = fi.ModTime()
+		pub := readIfExists(file)
+		if keys := pingerKeys(pg.Keys); len(keys) > 0 && storedSignature(file, pg.Pubring, pub, keys, time.Now()) != nil {
+			continue
 		}
+		sources = append(sources, keymgr.KeySource{Pubring: pub, Fetched: fi.ModTime()})
 	}
 	return
 }
