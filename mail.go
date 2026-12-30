@@ -383,10 +383,10 @@ var (
 	lookupHost = net.LookupHost
 )
 
-// mxLookup returns the responsible MX for a given email address.  An error
-// marked errPermanent means the domain doesn't accept mail; other errors
-// (SERVFAIL, timeouts) are temporary.
-func mxLookup(email string) (relay string, err error) {
+// mxLookup returns the usable MX hosts for a given email address, in order
+// of preference.  An error marked errPermanent means the domain doesn't
+// accept mail; other errors (SERVFAIL, timeouts) are temporary.
+func mxLookup(email string) (relays []string, err error) {
 	emailParts, err := splitEmailAddress(email)
 	if err != nil {
 		// Failed to ascertain domain name from email address
@@ -405,7 +405,7 @@ func mxLookup(email string) (relay string, err error) {
 			err = fmt.Errorf("%w: %s isn't a valid v3 .onion address", errPermanent, domain)
 		default:
 			// The onion service is its own mail server.
-			relay = strings.ToLower(strings.TrimSuffix(domain, "."))
+			relays = []string{strings.ToLower(strings.TrimSuffix(domain, "."))}
 		}
 		return
 	}
@@ -426,7 +426,7 @@ func mxLookup(email string) (relay string, err error) {
 			return
 		}
 		log.Tracef("No MX records for %s. Using hostname.", domain)
-		return domain, nil
+		return []string{domain}, nil
 	}
 	for _, mx := range mxRecords {
 		if mx.Host == "." {
@@ -437,10 +437,12 @@ func mxLookup(email string) (relay string, err error) {
 			// Unreachable without Tor; find another.
 			continue
 		}
-		relay = strings.TrimSuffix(mx.Host, ".")
-		break
+		host := strings.TrimSuffix(mx.Host, ".")
+		if !slices.Contains(relays, host) {
+			relays = append(relays, host)
+		}
 	}
-	if relay == "" {
+	if len(relays) == 0 {
 		// Having MX records rules out the implicit MX.
 		err = fmt.Errorf("%w: no usable MX for %s (null MX, or .onion without mail.tor_socks)", errPermanent, domain)
 		return
@@ -448,7 +450,7 @@ func mxLookup(email string) (relay string, err error) {
 	log.Tracef(
 		"DNS lookup: Hostname=%s, MX=%s",
 		emailParts.domain,
-		relay,
+		strings.Join(relays, ","),
 	)
 	return
 }
@@ -742,6 +744,10 @@ func relaySend(payload []byte, sendTo []string) (done []string, err error) {
 	return
 }
 
+// maxMXHosts is the most MX hosts mxSend tries for one domain in a single
+// delivery attempt.
+const maxMXHosts = 3
+
 // mxSend delivers payload to the MX of each recipient domain in turn, with
 // one SMTP session per domain, so every server only learns its own
 // recipients.  It returns like mailRecipients.
@@ -749,7 +755,7 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 	var errs []error
 	delivered, pending := false, false
 	for _, group := range groupByDomain(sendTo) {
-		mx, lerr := mxLookup(group[0])
+		mxs, lerr := mxLookup(group[0])
 		if lerr != nil {
 			log.Warnf("MX lookup failed: %s", logBrief(lerr))
 			log.Trace(lerr)
@@ -761,17 +767,31 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 			}
 			continue
 		}
-		log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(group, ","), mx)
-		d, serr := smtpSend(mx, "25", true, payload, group)
-		done = append(done, d...)
-		switch {
-		case serr == nil:
-			delivered = true
-		case errors.Is(serr, errPermanent):
-			errs = append(errs, serr)
-		default:
-			errs = append(errs, serr)
-			pending = true
+		if len(mxs) > maxMXHosts {
+			mxs = mxs[:maxMXHosts]
+		}
+		left := group
+		var lastErr error
+		for _, mx := range mxs {
+			log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(left, ","), mx)
+			d, serr := smtpSend(mx, "25", true, payload, left)
+			done = append(done, d...)
+			left = withoutAddresses(left, d)
+			if serr == nil {
+				delivered = true
+				lastErr = nil
+				break
+			}
+			lastErr = serr
+			if errors.Is(serr, errPermanent) || len(left) == 0 {
+				break
+			}
+		}
+		if lastErr != nil {
+			errs = append(errs, lastErr)
+			if !errors.Is(lastErr, errPermanent) {
+				pending = true
+			}
 		}
 	}
 	switch {

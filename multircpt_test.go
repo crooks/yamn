@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -139,4 +140,105 @@ func TestParseInternalHeader(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestMXBackupFallback checks direct MX failover across multiple MX records:
+// unreachable primary falls back to secondary; a 4xx for one of two
+// recipients sends only that recipient to the secondary; a 5xx stops at the
+// primary; and at most 3 hosts are tried per attempt.
+func TestMXBackupFallback(t *testing.T) {
+	setup := func(t *testing.T, hosts []string, servers map[string]*fakeSMTP) *[]string {
+		t.Helper()
+		setupTestConfig(t)
+		cfg.Mail.MXRelay = true
+		cfg.Files.Pooldir = t.TempDir()
+		cfg.Files.DestBlock = filepath.Join(t.TempDir(), "dest.blk")
+		oldMX, oldDial := lookupMX, smtpDial
+		t.Cleanup(func() { lookupMX, smtpDial = oldMX, oldDial })
+		var records []*net.MX
+		for i, h := range hosts {
+			records = append(records, &net.MX{Host: h + ".", Pref: uint16((i + 1) * 10)})
+		}
+		lookupMX = func(string) ([]*net.MX, error) { return records, nil }
+		var dialed []string
+		smtpDial = func(network, address string) (net.Conn, error) {
+			dialed = append(dialed, address)
+			srv := servers[address]
+			if srv == nil {
+				return nil, errors.New("connection refused")
+			}
+			return net.Dial(network, srv.ln.Addr().String())
+		}
+		return &dialed
+	}
+
+	t.Run("first unreachable second delivers", func(t *testing.T) {
+		mx2 := newFakeSMTP(t, nil, false, "")
+		dialed := setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx2.example.invalid:25": mx2})
+		file := writePoolMessage(t, "To: a@example.invalid\n")
+		emailPoolFile(filepath.Base(file))
+		if _, err := os.Stat(file); err == nil {
+			t.Error("pool file kept after delivery to backup MX")
+		}
+		if _, _, delivered := mx2.result(); !delivered {
+			t.Error("backup MX did not receive the message")
+		}
+		if want := []string{"mx1.example.invalid:25", "mx2.example.invalid:25"}; !slices.Equal(*dialed, want) {
+			t.Errorf("dialed %q, want %q", *dialed, want)
+		}
+	})
+
+	t.Run("4xx for one recipient goes to second only", func(t *testing.T) {
+		mx1 := newFakeSMTP(t, nil, false, "")
+		mx1.rcptReply = map[string]string{"b@example.invalid": "451 4.7.1 try later"}
+		mx2 := newFakeSMTP(t, nil, false, "")
+		setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx1.example.invalid:25": mx1, "mx2.example.invalid:25": mx2})
+		file := writePoolMessage(t, "To: a@example.invalid, b@example.invalid\n")
+		emailPoolFile(filepath.Base(file))
+		if _, err := os.Stat(file); err == nil {
+			t.Error("pool file kept after both recipients were delivered")
+		}
+		mx1.mu.Lock()
+		s1 := slices.Clone(mx1.sessions)
+		mx1.mu.Unlock()
+		mx2.mu.Lock()
+		s2 := slices.Clone(mx2.sessions)
+		mx2.mu.Unlock()
+		if want := [][]string{{"a@example.invalid"}}; !slices.EqualFunc(s1, want, slices.Equal) {
+			t.Errorf("mx1 sessions %q, want %q", s1, want)
+		}
+		if want := [][]string{{"b@example.invalid"}}; !slices.EqualFunc(s2, want, slices.Equal) {
+			t.Errorf("mx2 sessions %q, want %q", s2, want)
+		}
+	})
+
+	t.Run("5xx at first does not ask second", func(t *testing.T) {
+		mx1 := newFakeSMTP(t, nil, false, "")
+		mx1.rcptReply = map[string]string{"a@example.invalid": "550 5.1.1 no such user"}
+		mx2 := newFakeSMTP(t, nil, false, "")
+		dialed := setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx1.example.invalid:25": mx1, "mx2.example.invalid:25": mx2})
+		file := writePoolMessage(t, "To: a@example.invalid\n")
+		emailPoolFile(filepath.Base(file))
+		if _, err := os.Stat(file); err == nil {
+			t.Error("pool file kept after 5xx")
+		}
+		if want := []string{"mx1.example.invalid:25"}; !slices.Equal(*dialed, want) {
+			t.Errorf("dialed %q, want only primary %q", *dialed, want)
+		}
+	})
+
+	t.Run("at most 3 hosts per attempt", func(t *testing.T) {
+		dialed := setup(t, []string{"mx1.invalid", "mx2.invalid", "mx3.invalid", "mx4.invalid"}, nil)
+		file := writePoolMessage(t, "To: a@example.invalid\n")
+		emailPoolFile(filepath.Base(file))
+		if _, err := os.Stat(file); err != nil {
+			t.Error("pool file dropped when all MX hosts were unreachable")
+		}
+		if want := []string{"mx1.invalid:25", "mx2.invalid:25", "mx3.invalid:25"}; !slices.Equal(*dialed, want) {
+			t.Errorf("dialed %q, want %q", *dialed, want)
+		}
+	})
 }
