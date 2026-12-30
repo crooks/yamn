@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -239,5 +240,46 @@ func TestClientNamedMiddleMultiChunk(t *testing.T) {
 	mixprep()
 	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
 		t.Errorf("Single chunk to named middle: %d packets pooled, want 1", n)
+	}
+}
+
+// TestClientRecipientExitStatus checks that the client refuses recipients
+// that aren't addresses, instead of leaving them to an exit, which could post
+// the message as news, and a line break in --to or --subject, which would
+// start another header.
+func TestClientRecipientExitStatus(t *testing.T) {
+	const news = "Newsgroups: alt.test\n"
+	tests := []struct {
+		to, subject, headers string
+		ok                   bool
+	}{
+		{"alice@example.invalid", "hi", news, true},
+		{"", "", news, true},
+		{"", "", news + "To: undisclosed-recipients:;\n", true},
+		{"bob", "", news, false},
+		{"", "", news + "To: bob\n", false},
+		{"alice@example.invalid\nBcc: eve@example.invalid", "", "", false},
+		{"alice@example.invalid", "hi\nBcc: eve@example.invalid", "", false},
+	}
+	if dir := os.Getenv("YAMN_EXIT_CHILD"); dir != "" {
+		setupRandomExits(t)
+		cfg.Urls.Fetch = false
+		cfg.Files.Pooldir = dir
+		flag.Copies = 1
+		n, _ := strconv.Atoi(os.Getenv("YAMN_EXIT_CASE"))
+		flag.To, flag.Subject = tests[n].to, tests[n].subject
+		clientExitMessage(t, tests[n].headers+"\nprivate\n")
+		mixprep()
+		os.Exit(0)
+	}
+	for i, tt := range tests {
+		t.Setenv("YAMN_EXIT_CASE", strconv.Itoa(i))
+		out, pooled, err := clientExitChild(t, "TestClientRecipientExitStatus")
+		if (err == nil) != tt.ok || (pooled == 1) != tt.ok {
+			t.Errorf("%+v: exit %v, %d pooled\n%s", tt, err, pooled, out)
+		}
+		if tt.to == "bob" && !strings.Contains(out, `"bob"`) {
+			t.Errorf("%+v: the error doesn't name the recipient: %s", tt, out)
+		}
 	}
 }

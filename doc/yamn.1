@@ -225,7 +225,9 @@ on the first,
 on the second.
 .TP
 .B "-t, --to=\fIuser@host"
-Specify a recipient for the message.  If this option isn't defined, the recipient
+Specify a recipient for the message.  yamn refuses a recipient that isn't a mail
+address, and one or a subject with a line break in it.  If this option isn't
+defined, the recipient
 is expected to be included in the message itself.  Put it there on a machine
 with other users: they can see the arguments of running programs, a recipient
 or subject among them.
@@ -242,9 +244,10 @@ In client mode
 yamn exits with 0 when the whole message was pooled (or written with
 .BR --stdout ),
 and with 1 when it was refused: for example an unknown remailer or a chain
-that can't be built, no To, Cc or Bcc address, or more than two arguments.
+that can't be built, no valid address in To, Cc or Bcc and no Newsgroups
+header, or more than two arguments.
 Every chunk and copy is encrypted before the first one is pooled, so after
-an error nothing of the message is sent.  A dummy message that can't be
+such an error nothing of the message is sent.  A dummy message that can't be
 built only gives a warning.
 .PP
 With
@@ -410,7 +413,7 @@ An exit with
 .B news.server
 set posts a message that has a
 .B Newsgroups
-header and no To, Cc or Bcc address to that server over NNTP, with TLS unless
+header and nobody in To, Cc or Bcc to that server over NNTP, with TLS unless
 .B news.tls
 is false.  A message with mail recipients is mailed as before.  Every group in
 .B Newsgroups

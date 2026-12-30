@@ -203,7 +203,7 @@ mail:
     max_recipients: 10
 
 # News posting by an exit (off without a server). A message with a Newsgroups
-# header and no To, Cc or Bcc address is posted over NNTP.
+# header and nobody in To, Cc or Bcc is posted over NNTP.
 news:
     # host:port, e.g. news.example.net:563; a .onion host goes through
     # mail.tor_socks

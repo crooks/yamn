@@ -174,7 +174,7 @@ func TestNewsRefused(t *testing.T) {
 func TestNewsInvalidRecipient(t *testing.T) {
 	final := "240 posted"
 	got := setupNews(t, &final)
-	for _, h := range []string{"To: bob@[192.0.2.1]", "Cc: bob@exa_mple.org", "Bcc: bob@", "To: <bob@example.org"} {
+	for _, h := range []string{"To: bob@[192.0.2.1]", "Cc: bob@exa_mple.org", "Bcc: bob@", "To: <bob@example.org", "To: bob"} {
 		del, err := postFile(t, h+"\nNewsgroups: alt.test\nSubject: hi\n\nprivate\n")
 		if err == nil || !del {
 			t.Errorf("%s: del=%v err=%v, want it dropped with an error", h, del, err)

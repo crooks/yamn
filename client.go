@@ -54,15 +54,16 @@ func readMessage(r io.Reader, name string) []byte {
 		fmt.Fprintf(os.Stderr, "%s: Malformed mail message\n", name)
 		os.Exit(1)
 	}
+	if strings.ContainsAny(flag.To+flag.Subject, "\r\n\x00") {
+		// It would start another header in the message, a Bcc for example.
+		fmt.Fprintln(os.Stderr, "The recipient and the subject can't have a line break in them")
+		os.Exit(1)
+	}
 	if flag.To != "" {
 		msg.Header["To"] = []string{flag.To}
-		if !strings.Contains(flag.To, "@") {
-			fmt.Fprintf(
-				os.Stderr,
-				"%s: Recipient doesn't appear to be an "+
-					"email address\n",
-				flag.To,
-			)
+		if len(headToAddy(msg.Header, "To")) == 0 {
+			fmt.Fprintf(os.Stderr, "%q: the recipient isn't an email address\n", flag.To)
+			os.Exit(1)
 		}
 	}
 	if flag.Subject != "" {
@@ -70,7 +71,13 @@ func readMessage(r io.Reader, name string) []byte {
 	}
 	// The exit only sends to To, Cc and Bcc addresses, or posts to
 	// Newsgroups, and drops a message without any, so it isn't sent at all.
-	if !hasRecipient(msg.Header) && msg.Header.Get("Newsgroups") == "" {
+	switch {
+	case hasRecipient(msg.Header):
+	case namesRecipient(msg.Header):
+		// An exit could post a message with a mistyped address as news.
+		fmt.Fprintf(os.Stderr, "%s: No recipient: To, Cc and Bcc have no valid email address\n", name)
+		os.Exit(1)
+	case msg.Header.Get("Newsgroups") == "":
 		fmt.Fprintf(os.Stderr, "%s: No recipient: the message needs a To, Cc, Bcc or Newsgroups header\n", name)
 		os.Exit(1)
 	}

@@ -140,12 +140,14 @@ func addressBytes(h mail.Header) (n int) {
 	return
 }
 
-// namesAddress reports whether a To, Cc or Bcc header has an address in it,
-// valid or not.
-func namesAddress(h mail.Header) bool {
+// namesRecipient reports whether a To, Cc or Bcc header names anyone, be it
+// with an invalid address or none.  An empty group such as
+// "undisclosed-recipients:;" doesn't.
+func namesRecipient(h mail.Header) bool {
 	for _, k := range []string{"To", "Cc", "Bcc"} {
 		for _, v := range h[k] {
-			if strings.Contains(v, "@") {
+			list, err := mail.ParseAddressList(v)
+			if strings.TrimSpace(v) != "" && (err != nil || len(list) > 0) {
 				return true
 			}
 		}
@@ -668,11 +670,11 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	// Bcc recipients get the message, but the Bcc header itself is removed
 	// by filterHeaders below so other recipients don't see them.
 	sendTo = uniqueAddresses(append(sendTo, headToAddy(msg.Header, "Bcc")...))
-	mailed := namesAddress(msg.Header)
+	mailed := namesRecipient(msg.Header)
 	filterHeaders(msg.Header)
-	// With news.server set, a message for no mail address but with a
-	// Newsgroups header is posted.  A mail whose addresses are all invalid
-	// isn't: it may be private.
+	// With news.server set, a message for nobody by mail but with a Newsgroups
+	// header is posted.  A mail whose recipients are all invalid isn't: it may
+	// be private.
 	if len(sendTo) == 0 && !mailed && cfg.News.Server != "" && msg.Header.Get("Newsgroups") != "" {
 		return postPoolMessage(filename, content, msg)
 	}
