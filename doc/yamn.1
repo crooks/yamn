@@ -195,6 +195,10 @@ a pool at a time (it locks
 if another one, such as a remailer started with
 .BR --daemon ,
 is sending, nothing is flushed.
+With
+.B "remailer.daemon: true"
+in the config yamn only warns and leaves the pool to the daemon, as flushing it
+would undo the mixing.
 .TP
 .B "--stdout"
 Write the encrypted mails to STDOUT instead of storing them in the Pool, so
