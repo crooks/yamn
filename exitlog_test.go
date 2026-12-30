@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,5 +223,37 @@ func TestPoolFileReasonLogged(t *testing.T) {
 	}
 	if found := noneIn(info, "three.invalid", "temporary:"); len(found) > 0 {
 		t.Errorf("info log has %q:\n%s", found, info)
+	}
+}
+
+// TestAddressLogLines checks that a message can't fill the log with its wrong
+// or blocked recipients: it's read again for every try.
+func TestAddressLogLines(t *testing.T) {
+	server := setupMXDelivery(t, nil)
+	server.rcptReply = map[string]string{"a@example.invalid": "451 4.7.1 try later"}
+	cfg.Files.DestBlock = filepath.Join(t.TempDir(), "dest.blk")
+	if err := os.WriteFile(cfg.Files.DestBlock, []byte("@blocked.invalid\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var blocked []string
+	for i := range 500 {
+		blocked = append(blocked, fmt.Sprintf("b%d@blocked.invalid", i))
+	}
+	buf := logAt(t, log.InfoLevel)
+	file := writePoolMessage(t, "To: a@example.invalid"+strings.Repeat(",a@b_c", 5000)+"\n"+
+		"To: "+strings.Join(blocked, ",")+"\n"+strings.Repeat("Cc: <\n", 1000))
+	if !emailPoolFile(filepath.Base(file)) {
+		t.Fatal("the message wasn't deferred")
+	}
+	if n := bytes.Count(buf.Bytes(), []byte("\n")); n > 10 {
+		t.Errorf("%d log lines for one message:\n%.2000s", n, buf)
+	}
+	// Such a list takes many times its size in memory.
+	file = writePoolMessage(t, "To: a@example.invalid"+strings.Repeat(",a@b_c", 11000)+"\n")
+	if emailPoolFile(filepath.Base(file)); len(server.rcpts) != 1 {
+		t.Errorf("recipients tried: %q", server.rcpts)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the message with 66 kB of addresses is still there")
 	}
 }

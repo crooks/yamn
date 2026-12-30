@@ -198,7 +198,8 @@ mail:
     # removes From and Reply-To (see --keep-from and --keep-reply-to).
     allow_headers: []
     # Most recipients (To, Cc and Bcc, after the block list) an exit mails a
-    # message to. A message with more is not delivered. 0 means no limit.
+    # message to. A message with more is not delivered, nor one with over 64 kB
+    # in these headers. 0 means no limit.
     max_recipients: 10
 
 # News posting by an exit (off without a server). A message with a Newsgroups

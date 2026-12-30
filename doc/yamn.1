@@ -404,7 +404,7 @@ destination block list.  A message with more recipients is not delivered, so
 one anonymous message can't be fanned out to hundreds of addresses.  The limit
 is announced in the
 .B remailer-conf
-reply.
+reply.  Neither is one with more than 64 kB in its To, Cc and Bcc headers.
 .SS News posting
 An exit with
 .B news.server

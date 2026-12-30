@@ -101,18 +101,40 @@ func badHeader(h mail.Header) string {
 // of the header is read, not only the first.  Addresses that fail
 // validRecipient are skipped.
 func headToAddy(h mail.Header, header string) (addys []string) {
+	// They are counted, not logged one by one: a small message can have
+	// thousands, and is read again for every try.
+	unreadable, invalid := 0, 0
 	for _, v := range h[header] {
 		addyList, err := mail.ParseAddressList(v)
 		if err != nil {
-			log.Warnf("Failed to parse header: %s", header)
+			unreadable++
 			continue
 		}
 		for _, addy := range addyList {
 			if !validRecipient(addy.Address) {
-				log.Warnf("Ignoring an invalid address in the %s header", header)
+				invalid++
 				continue
 			}
 			addys = append(addys, addy.Address)
+		}
+	}
+	if unreadable > 0 {
+		log.Warnf("Failed to parse %d %s header(s)", unreadable, header)
+	}
+	if invalid > 0 {
+		log.Warnf("Ignoring %d invalid address(es) in the %s header", invalid, header)
+	}
+	return
+}
+
+// maxAddressBytes is how long To, Cc and Bcc can be together: far more than
+// max_recipients addresses need, and parsing takes many times that in memory.
+const maxAddressBytes = 64 << 10
+
+func addressBytes(h mail.Header) (n int) {
+	for _, k := range []string{"To", "Cc", "Bcc"} {
+		for _, v := range h[k] {
+			n += len(v)
 		}
 	}
 	return
@@ -631,6 +653,9 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 		delFlag = true
 		return
 	}
+	if n := addressBytes(msg.Header); n > maxAddressBytes {
+		return true, safeErrorf("%s: To, Cc and Bcc have %d bytes, more than %d", filename, n, maxAddressBytes)
+	}
 	// The sender can't set internal headers.
 	delete(msg.Header, "Yamn-Pooled-Date")
 
@@ -669,11 +694,13 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	var allowed []string
 	for _, addy := range sendTo {
 		if destBlocked(blockList, addy) {
-			log.Infof("%s: a recipient is on the destination block list", filename)
 			log.Tracef("%s: recipient %s is on the destination block list", filename, addy)
 			continue
 		}
 		allowed = append(allowed, addy)
+	}
+	if n := len(sendTo) - len(allowed); n > 0 {
+		log.Infof("%s: %d recipient(s) are on the destination block list", filename, n)
 	}
 	if len(allowed) == 0 {
 		err = safeErrorf("%s: all recipients are on the destination block list", filename)
