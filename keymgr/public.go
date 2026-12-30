@@ -462,16 +462,17 @@ func (p *Pubring) ImportPubring() (err error) {
 		}
 		rems = append(rems, r)
 	}
-	// MergePingers decides ambiguous names and addresses by the pingers'
-	// votes; within one keyring there's nothing to decide by.
-	rems = dropAmbiguous(rems, stderrWarn)
-	p.held, p.pinEvents = nil, nil
+	var pins *PinStore
 	if p.pinMode != PinOff && p.pinFile != "" {
-		var pins *PinStore
-		pins, err = LoadPins(p.pinFile)
-		if err != nil {
+		if pins, err = LoadPins(p.pinFile); err != nil {
 			return fmt.Errorf("key pins: %w", err)
 		}
+	}
+	// MergePingers decides ambiguous names and addresses by the pingers'
+	// votes; within one keyring only the pins can tell.
+	rems = dropAmbiguous(rems, pins, stderrWarn)
+	p.held, p.pinEvents = nil, nil
+	if pins != nil {
 		fetched := stat.ModTime()
 		if p.fetched != nil {
 			if t := p.fetched(); t.After(fetched) {
@@ -665,9 +666,12 @@ func ValidAddress(addr string) bool {
 
 // dropAmbiguous removes the keys whose name is used by several addresses,
 // or whose address is used by several names: there's no telling which one
-// is meant.  Several keys for one name and address (a key rotation) are
-// fine.
-func dropAmbiguous(rems []Remailer, warn warnFunc) []Remailer {
+// is meant, unless the name and address are pinned together.  Several keys
+// for one name and address (a key rotation) are fine.
+func dropAmbiguous(rems []Remailer, pins *PinStore, warn warnFunc) []Remailer {
+	pinned := func(r Remailer) bool {
+		return pins != nil && pins.Pins[r.Address] != nil && pins.Pins[r.Address].Name == r.name
+	}
 	addrs := make(map[string]map[string]bool) // name -> addresses
 	names := make(map[string]map[string]bool) // address -> names
 	for _, r := range rems {
@@ -683,6 +687,8 @@ func dropAmbiguous(rems []Remailer, warn warnFunc) []Remailer {
 	var keep []Remailer
 	for _, r := range rems {
 		switch {
+		case pinned(r):
+			keep = append(keep, r)
 		case len(addrs[r.name]) > 1:
 			warn("%s: Name is used by several addresses. Ignoring %s.", r.name, r.Address)
 		case len(names[r.Address]) > 1:

@@ -223,13 +223,13 @@ func TestMergeNameConflict(t *testing.T) {
 		PingerFiles{Name: "c", Pubring: testPubring(alpha, impostor, beta)},
 	)
 	checkKeys(t, res, alpha, beta)
-	// A tie: neither can be trusted.
+	// A tie: both are listed, and dropped on import unless one is pinned.
 	res = merge(2,
 		PingerFiles{Name: "a", Pubring: testPubring(alpha, beta)},
 		PingerFiles{Name: "b", Pubring: testPubring(alpha, impostor, beta)},
 		PingerFiles{Name: "c", Pubring: testPubring(impostor, beta)},
 	)
-	checkKeys(t, res, beta)
+	checkKeys(t, res, alpha, impostor, beta)
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "name alpha is used by several addresses") {
 		t.Errorf("name conflict not reported: %v", res.Warnings)
 	}

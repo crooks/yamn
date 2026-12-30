@@ -98,7 +98,7 @@ func TestRealPubringsValid(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := bytes.Count(b, []byte("-----Begin Mix Key-----"))
-		if len(rems) != want || len(dropAmbiguous(rems, t.Errorf)) != want {
+		if len(rems) != want || len(dropAmbiguous(rems, nil, t.Errorf)) != want {
 			t.Errorf("%s: %d of %d keys read", f, len(rems), want)
 		}
 	}

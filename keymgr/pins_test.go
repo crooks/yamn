@@ -35,7 +35,7 @@ func (pr *pinRun) at(now time.Time, keys ...testKey) (used map[string]string, he
 	if err != nil {
 		pr.t.Fatal(err)
 	}
-	rems = dropAmbiguous(rems, func(string, ...any) {})
+	rems = dropAmbiguous(rems, pr.store, func(string, ...any) {})
 	fetched := pr.fetched
 	if fetched.IsZero() {
 		fetched = now

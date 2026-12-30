@@ -236,7 +236,8 @@ func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time
 	}
 
 	// A name must stand for one address: chains and stats refer to
-	// remailers by name.
+	// remailers by name.  After a tie all of them are listed, as ImportPubring
+	// can still tell the right one if it's pinned.
 	var keys []Remailer
 	for _, name := range sortedKeys(byName) {
 		vs := byName[name]
@@ -249,8 +250,13 @@ func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time
 				addrs = append(addrs, fmt.Sprintf("%s (%d pingers)", v.rem.Address, len(v.pingers)))
 			}
 			if len(vs[0].pingers) == len(vs[1].pingers) {
-				res.warn("name %s is used by several addresses: %s; ignoring all of them",
+				res.warn("name %s is used by several addresses: %s; none is used unless pinned",
 					name, strings.Join(addrs, ", "))
+				for _, v := range vs {
+					if len(v.pingers) == len(vs[0].pingers) {
+						keys = append(keys, v.rem)
+					}
+				}
 				continue
 			}
 			res.warn("name %s is used by several addresses: %s; using %s",
