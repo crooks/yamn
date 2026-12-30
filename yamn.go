@@ -31,7 +31,7 @@ const (
 	rfc5322date           = "Mon, 2 Jan 2006 15:04:05 -0700"
 	shortdate             = "2 Jan 2006"
 	// exTempFail is EX_TEMPFAIL from <sysexits.h>: an MTA queues and retries
-	// the mail instead of bouncing it.
+	// the mail instead of bouncing it (see also config.Flags.StartFailed).
 	exTempFail = 75
 )
 
@@ -78,18 +78,18 @@ func main() {
 	// Set up logging
 	loglevel, err := loglevel.ParseLevel(cfg.General.Loglevel)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: Unknown loglevel", cfg.General.Loglevel)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "%s: Unknown loglevel\n", cfg.General.Loglevel)
+		os.Exit(flag.StartFailed())
 	}
 	// If we're logging to a file, open the file and redirect output to it
 	if cfg.General.LogToFile && cfg.General.LogToJournal {
 		fmt.Fprintln(os.Stderr, "Cannot log to file and journal")
-		os.Exit(1)
+		os.Exit(flag.StartFailed())
 	} else if cfg.General.LogToFile {
 		logfile, err := openLogFile(cfg.Files.Logfile)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: Error opening logfile: %v", cfg.Files.Logfile, err)
-			os.Exit(1)
+			fmt.Fprintf(os.Stderr, "%s: Error opening logfile: %v\n", cfg.Files.Logfile, err)
+			os.Exit(flag.StartFailed())
 		}
 		stdlog.SetOutput(logfile)
 		log.Current = log.StdLogger{Level: loglevel}

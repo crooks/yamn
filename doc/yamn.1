@@ -158,7 +158,8 @@ before it.  Of a mail over 1 MB only the first 1 MB is stored.  STDIN may also
 hold the output of
 .BR --stdout ,
 which is split into one Maildir message per mail.  If reading STDIN or storing
-the mail (or part of that output) fails, yamn exits with status 75
+the mail (or part of that output) fails, or yamn can't start, because of a
+mistake in yamn.yml for example, it exits with status 75
 .RB ( EX_TEMPFAIL )
 so the MTA retries instead of bouncing.
 .TP
@@ -276,10 +277,11 @@ With
 yamn exits with 0 when all mail was stored, with 75
 .RB ( EX_TEMPFAIL )
 when reading STDIN or storing any mail in the Maildir fails (including part
-of an mbox), and with 1 on configuration or startup errors.
+of an mbox), and on configuration or startup errors, and with 2 for a wrong
+option.
 .SH RUNNING YAMN
 yamn refuses to run as root, and on Windows as an administrator (run as
-administrator, as SYSTEM, or with UAC off), and exits with 1; only
+administrator, as SYSTEM, or with UAC off), and exits with 1 (with -R 75); only
 .B --version
 works.  Under Wine it can't tell, and runs.  It never needs those rights: it listens on no port and only
 writes its own files.  A remailer reads mail sent by anyone, so a bug in

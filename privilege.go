@@ -16,7 +16,7 @@ func checkPrivileged(allow bool) (warning string) {
 	if refuse {
 		fmt.Fprintf(os.Stderr, "yamn won't run as %s.  Run it as an unprivileged user, "+
 			"or give --i-am-root; see RUNNING YAMN in yamn(1).\n", who)
-		os.Exit(1)
+		os.Exit(flag.StartFailed())
 	}
 	return warning
 }

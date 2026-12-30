@@ -214,9 +214,22 @@ func GetCfg() (*Flags, *Config) {
 	if err != nil {
 		// No logging is defined at this point so log the error to stderr
 		fmt.Fprintf(os.Stderr, "Unable to parse config file: %v\n", err)
-		os.Exit(1)
+		os.Exit(f.StartFailed())
 	}
 	return f, c
+}
+
+// exTempFail is EX_TEMPFAIL from <sysexits.h>.
+const exTempFail = 75
+
+// StartFailed returns the exit status for an error before yamn has done
+// anything.  With -R it's EX_TEMPFAIL: an MTA would return every mail to its
+// sender for any other, until the operator has found the mistake in yamn.yml.
+func (f *Flags) StartFailed() int {
+	if f.Stdin {
+		return exTempFail
+	}
+	return 1
 }
 
 // WriteConfig will write the current config to a given filename
