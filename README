@@ -36,22 +36,23 @@ administrator, so start OmniMix as a normal user.
 
 Examples:-
 
-Send an anonymous email
-yamn --mail msg.txt
+Send an anonymous email (without --send it waits in the pool until the next
+yamn --send)
+yamn --mail --send msg.txt
 
 Use a user-defined chain
-yamn --mail --chain="*,*,yamn" msg.txt
+yamn --mail --send --chain="*,*,yamn" msg.txt
 
 Send a single copy (the default is 2)
-yamn --mail --copies=1 msg.txt
+yamn --mail --send --copies=1 msg.txt
 
 Keep all headers of the message (by default identifying headers such as
 User-Agent, Date and Message-ID are removed, and reported)
-yamn --mail --keep-headers msg.txt
+yamn --mail --send --keep-headers msg.txt
 
 Sign with a pseudonym in From, and keep a Reply-To address (both are
 removed by default; most exits put their own address after the From name)
-yamn --mail --keep-from --keep-reply-to msg.txt
+yamn --mail --send --keep-from --keep-reply-to msg.txt
 
 Encrypt on one machine, send from another
 yamn --mail --stdout msg.txt > out.mbox      (first machine)

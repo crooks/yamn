@@ -231,8 +231,8 @@ stats:
     # Don't reuse a remailer within this many hops of the chain
     distance: 2
     # Warn if the stats are older than this many hours. Older stats are still
-    # used; with several pingers, only those within this age are, or all of
-    # them if none is.
+    # used; with several pingers, only where fewer than urls.key_quorum of them
+    # have stats within this age for a remailer.
     stale_hours: 24
     # Also consider remailers whose keys have expired
     use_expired: false
