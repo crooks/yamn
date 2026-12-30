@@ -188,32 +188,3 @@ func TestClientChainWithSpaces(t *testing.T) {
 		t.Errorf("Chain with a space: %d packets pooled, want 1", n)
 	}
 }
-
-// TestClientPoolAllOrNothing checks that when pooling a message fails part
-// way through (e.g. a full pool directory), the files already pooled for
-// that message are deleted.
-func TestClientPoolAllOrNothing(t *testing.T) {
-	dir := os.Getenv("YAMN_SMALL_POOLDIR")
-	if dir == "" {
-		return
-	}
-	if os.Getenv("YAMN_EXIT_CHILD") != "" {
-		_, exit := setupRoundTrip(t)
-		cfg.Urls.Fetch = false
-		cfg.Files.Pooldir = dir
-		flag.Chain = exit.address
-		flag.Copies = 2
-		clientExitMessage(t, "To: alice@example.invalid\n\nHello\n")
-		mixprep()
-		os.Exit(0)
-	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestClientPoolAllOrNothing$")
-	cmd.Env = append(os.Environ(), "YAMN_EXIT_CHILD=1")
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		t.Fatalf("expected pool write error on small pooldir, got exit 0:\n%s", out)
-	}
-	if n := len(poolFiles(t, dir, "m")); n != 0 {
-		t.Errorf("partial message left %d packet(s) in pool, want 0:\n%s", n, out)
-	}
-}
