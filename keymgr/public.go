@@ -270,6 +270,11 @@ func (p *Pubring) ImportStats() (err error) {
 		return
 	}
 	p.statsGenerated = generated
+	for addy, rem := range p.pub {
+		rem.latent = 0
+		rem.uptime = 0
+		p.pub[addy] = rem
+	}
 	for _, row := range rows {
 		remAddr, exists := p.xref[row.name]
 		if _, held := p.held[row.name]; !exists && held {
