@@ -266,10 +266,13 @@ pool:
     # it. Through smtp_relay, only an address error (5.1.x) counts as
     # permanent; other 5xx replies there (e.g. relaying denied) are retried.
     # Expired messages are also removed while the pool is too small to send.
+    # At most 1 GB of messages (100000) wait for another try; over that, those
+    # with the most failed tries are deleted.
     max_age: 28
     # Delete mail in Maildir/.rejected (incoming mail that isn't a yamn
     # message) older than this many days. Bounces there can quote messages
-    # this exit delivered, so they aren't kept long.
+    # this exit delivered, so they aren't kept long. At most 10000 mails and
+    # 256 MB are kept, the newest.
     rejected_age: 7
 
 remailer:

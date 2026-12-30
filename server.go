@@ -71,6 +71,10 @@ func loopServer() (err error) {
 	checkPublishedKeys(secret, time.Now())
 	// Create some dirs if they don't already exist
 	createDirs()
+	// Delete old rejected mail and outbound messages, before the databases
+	// are opened: on a full disk that fails.
+	expireRejected()
+	expirePool()
 
 	// Open the ID log and the chunk DB
 	if err := openDBs(); err != nil {
@@ -88,9 +92,6 @@ func loopServer() (err error) {
 	idLogExpire()
 	// Clean the chunk DB
 	chunkClean()
-	// Delete old rejected mail and outbound messages
-	expireRejected()
-	expirePool()
 	// Complain about poor configs
 	nagOperator()
 	startupKeys(secret)
@@ -134,6 +135,9 @@ func loopServer() (err error) {
 		if dbFailed {
 			if err := reopenDBs(); err != nil {
 				log.Errorf("%s. Trying again in a minute.", err)
+				// The disk may be full.
+				expireRejected()
+				expirePool()
 				rest(60 * time.Second)
 				continue
 			}

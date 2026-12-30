@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,5 +160,50 @@ func TestExpireRejected(t *testing.T) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("Expected only the recent message to remain, got %q", names)
+	}
+}
+
+// TestRejectedMailLimit checks that mail that isn't a yamn message can't
+// fill the disk: over 256 MB the oldest ones are deleted.
+func TestRejectedMailLimit(t *testing.T) {
+	setupTestConfig(t)
+	cfg.Files.Pooldir = t.TempDir()
+	cfg.Files.Maildir = filepath.Join(t.TempDir(), "Maildir")
+	dir := maildir.Dir(cfg.Files.Maildir)
+	if err := dir.Create(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectedMaildir().Create(); err != nil {
+		t.Fatal(err)
+	}
+	// 30 mails of 10 MB, as sparse files, the first an hour old.
+	for i := range 30 {
+		name := filepath.Join(string(rejectedMaildir()), "cur", fmt.Sprintf("%02d.mail:2,", i))
+		if err := os.WriteFile(name, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(name, 10<<20); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(time.Duration(i-60) * time.Minute)
+		if err := os.Chtimes(name, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliverMail(t, dir, []byte("From: x@example.invalid\nSubject: spam\n\nspam\n"))
+	if err := processMail(nil); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(string(rejectedMaildir()), "cur"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	// The new one and the newest 25 of 10 MB fit.
+	if len(names) != 26 || slices.Contains(names, "04.mail:2,") || !slices.Contains(names, "05.mail:2,") {
+		t.Errorf("%d rejected mails kept, want the newest 26: %q", len(names), names)
 	}
 }

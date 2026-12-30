@@ -141,6 +141,13 @@ func splitPoolName(filename string) (failures int, random string) {
 	return failures, rest
 }
 
+// At most this much mail waits for another try.  Anyone can send mail to
+// servers that never answer, and a full disk stops the remailer.
+const (
+	maxRetryFiles = 100000
+	maxRetryBytes = 1 << 30
+)
+
 // retryFile is a message that waits for another try.
 type retryFile struct {
 	name     string
@@ -149,20 +156,31 @@ type retryFile struct {
 }
 
 // retryFiles returns the messages that wait for another try, those with the
-// fewest failures first.
+// fewest failures first.  Over the limits it deletes those with the most.
 func retryFiles() (files []retryFile) {
 	names, err := readDir(cfg.Files.Pooldir, "d")
 	if err != nil {
 		log.Warnf("Unable to access pool: %s", err)
 		return
 	}
-	for _, name := range names { // sorted, and they start with the failures
+	var size int64
+	deleted := 0
+	for i, name := range names { // sorted, and they start with the failures
 		fi, err := os.Stat(path.Join(cfg.Files.Pooldir, name))
 		if err != nil {
 			continue
 		}
+		if size += fi.Size(); i >= maxRetryFiles || size > maxRetryBytes {
+			poolDelete(name)
+			deleted++
+			continue
+		}
 		failures, _ := splitPoolName(name)
 		files = append(files, retryFile{name, failures, fi.ModTime()})
+	}
+	if deleted > 0 {
+		log.Warnf("Deleted %d messages that couldn't be delivered, those with the most failed tries, "+
+			"to keep at most %d and %d MB", deleted, maxRetryFiles, maxRetryBytes>>20)
 	}
 	return
 }
@@ -455,6 +473,7 @@ func processMail(secret *keymgr.Secring) (err error) {
 		newMsgs,
 		cfg.Files.Maildir,
 	)
+	rejected := false
 	for _, key := range keys {
 		if stopping() {
 			break
@@ -469,6 +488,7 @@ func processMail(secret *keymgr.Secring) (err error) {
 				log.Tracef("%s: not a yamn message, From=%q, Subject=%q", key, head.Get("From"), head.Get("Subject"))
 			}
 			rejectMail(dir, key, rejectReason, rerr)
+			rejected = true
 			continue
 		}
 		// The Subject determines if the message needs remailer-foo handling
@@ -505,6 +525,9 @@ func processMail(secret *keymgr.Secring) (err error) {
 			log.Warnf("Cannot delete mail: %s", err)
 		}
 	} // Maildir keys loop
+	if rejected {
+		trimRejected()
+	}
 	return
 }
 
@@ -559,6 +582,50 @@ func expireRejected() {
 	}
 	if deleted > 0 {
 		log.Infof("Deleted %d rejected mails older than %d days", deleted, cfg.Pool.RejectedAge)
+	}
+	trimRejected()
+}
+
+// At most this much rejected mail is kept.  Anyone can send it, and a full
+// disk stops the remailer.
+const (
+	maxRejectedMails = 10000
+	maxRejectedBytes = 256 << 20
+)
+
+// trimRejected deletes the oldest rejected mails over these limits.
+func trimRejected() {
+	type rejectedMail struct {
+		file string
+		info os.FileInfo
+	}
+	var mails []rejectedMail
+	for _, sub := range []string{"cur", "new"} {
+		dir := path.Join(string(rejectedMaildir()), sub)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil && !e.IsDir() {
+				mails = append(mails, rejectedMail{path.Join(dir, e.Name()), info})
+			}
+		}
+	}
+	slices.SortFunc(mails, func(a, b rejectedMail) int { return b.info.ModTime().Compare(a.info.ModTime()) })
+	var size int64
+	deleted := 0
+	for i, m := range mails {
+		if i < maxRejectedMails && size+m.info.Size() <= maxRejectedBytes {
+			size += m.info.Size()
+			continue
+		}
+		if err := os.Remove(m.file); err != nil {
+			log.Warnf("Failed to delete a rejected mail: %s", err)
+			continue
+		}
+		deleted++
+	}
+	if deleted > 0 {
+		log.Warnf("Deleted the %d oldest rejected mails, to keep at most %d and %d MB",
+			deleted, maxRejectedMails, maxRejectedBytes>>20)
 	}
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -182,5 +183,29 @@ func TestSingleRunSendsWithoutDatabases(t *testing.T) {
 	}
 	if !dialed {
 		t.Error("the run sent nothing")
+	}
+}
+
+// TestRetryLimit checks that messages to servers that never answer can't fill
+// the disk, and that those with the most failed tries go first.
+func TestRetryLimit(t *testing.T) {
+	setupDeferredTest(t)
+	// 9 messages of 200 MB, as sparse files.
+	for i := range 9 {
+		name := filepath.Join(cfg.Files.Pooldir, fmt.Sprintf("d%d-%d", i+1, 10-i))
+		if err := os.WriteFile(name, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(name, 200<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dueRetries()
+	left, err := readDir(cfg.Files.Pooldir, "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"d1-10", "d2-9", "d3-8", "d4-7", "d5-6"}; !slices.Equal(left, want) {
+		t.Errorf("kept %q, want %q", left, want)
 	}
 }
