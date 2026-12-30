@@ -6,6 +6,7 @@ mail:
     smtp_relay: smtp.example.org
     smtp_port: "587"
     username: user@example.org
+    # Keep this file to yourself: chmod 600 yamn.yml
     password: secret
     # Send everything through the relay, not directly to remailers' MX
     mx_relay: false

@@ -15,7 +15,8 @@ cd yamn
 go build
 
 Configuration:-
-Create a dir for yamn.  (mkdir yamn)
+Create a dir for yamn that other users can't open, as yamn.yml can hold the
+password of your mail provider.  (mkdir -m 700 yamn)
 Copy the yamn binary (yamn.exe on Windows) to the above dir
 Create yamn.yml in that dir with the options you want to change, starting
 from examples/yamn.yml.client or examples/yamn.yml.remailer.

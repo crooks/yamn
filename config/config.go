@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -615,6 +616,7 @@ func (f *Flags) ParseConfig() (*Config, error) {
 		if err := c.validate(); err != nil {
 			return nil, fmt.Errorf("%s: %w", cfgFile, err)
 		}
+		c.Warnings = append(c.Warnings, c.mailWarnings(cfgFile)...)
 	}
 	c.setBaseDir(f, cfgFile)
 	c.resolvePaths(c.BaseDir)
@@ -643,6 +645,30 @@ func unknownOptions(name string, data []byte) (warnings []string) {
 	return
 }
 
+// mailWarnings returns warnings about mail settings that are valid, but
+// show others more than their author may expect.
+func (c *Config) mailWarnings(cfgFile string) (warnings []string) {
+	m := c.Mail
+	if (m.SMTPRelay != DefaultSMTPRelay || m.Username != "") &&
+		m.MXRelay && !m.Sendmail && !m.Outfile && strings.TrimSpace(m.Pipe) == "" {
+		warnings = append(warnings, "mail.smtp_relay isn't used: with "+
+			"mx_relay on, mail goes from this machine directly to the "+
+			"receiving mail servers, which see its address. Set mx_relay "+
+			"to false to send through the relay.")
+	}
+	if m.Password != "" || c.News.Password != "" {
+		// Only a file open to all users: a group may be meant to read it.
+		// Windows has no such permissions, and Go reports all as set.
+		info, err := os.Stat(cfgFile)
+		if err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0004 != 0 {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s holds a password, and every user of this machine can "+
+					"read it. Run: chmod 600 %s", cfgFile, cfgFile))
+		}
+	}
+	return
+}
+
 // validate checks the values that would make yamn fail or panic later.
 func (c *Config) validate() error {
 	var errs []error
@@ -660,6 +686,8 @@ func (c *Config) validate() error {
 	check(c.Urls.KeyQuorum >= 1, "urls.key_quorum must be at least 1, not %d", c.Urls.KeyQuorum)
 	check(slices.Contains([]string{"hold", "warn", "off"}, c.Urls.KeyPinning),
 		"urls.key_pinning must be hold, warn or off, not %q", c.Urls.KeyPinning)
+	check(c.Files.Keypins != "" || c.Urls.KeyPinning == "off",
+		"files.keypins is empty; to do without key pinning, set urls.key_pinning to off")
 	errs = append(errs, c.checkPingerKeys()...)
 	if c.Mail.TorSocks != "" {
 		host, port, err := net.SplitHostPort(c.Mail.TorSocks)

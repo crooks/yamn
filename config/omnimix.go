@@ -69,6 +69,7 @@ func (c *Config) parseOmnimix(name string, data []byte) error {
 		"stats.distance":    &c.Stats.Distance,
 		"mail.outfile":      &c.Mail.Outfile,
 		"mail.smtprelay":    &c.Mail.SMTPRelay,
+		"mail.mxrelay":      &c.Mail.MXRelay,
 		"urls.fetch":        &unused,
 		"urls.mlist2":       &unused,
 		"urls.pubring":      &unused,

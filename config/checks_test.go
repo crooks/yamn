@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -94,6 +95,7 @@ func TestValidate(t *testing.T) {
 		"urls:\n    key_quorum: 0\n",
 		"urls:\n    key_pinning: strict\n",
 		"urls:\n    key_pinning: \"\"\n",
+		"files:\n    keypins: \"\"\n",
 		"mail:\n    tor_socks: \"9050\"\n",
 		"mail:\n    tor_socks: localhost\n",
 		"mail:\n    tor_socks: \":9050\"\n",
@@ -110,5 +112,44 @@ func TestValidate(t *testing.T) {
 	}
 	if err := (&Flags{}).newConfig().validate(); err != nil {
 		t.Errorf("The defaults are invalid: %v", err)
+	}
+}
+
+// TestMailWarnings checks the warnings about a relay that isn't used, and
+// about a password every user can read.
+func TestMailWarnings(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no file modes")
+	}
+	isolateConfigLookup(t)
+	const relay = "mail:\n    smtp_relay: smtp.example.org\n    username: me\n"
+	for _, tc := range []struct {
+		yaml string
+		mode os.FileMode
+		want string
+	}{
+		{relay, 0600, "mail.smtp_relay isn't used"},
+		{relay + "    mx_relay: false\n", 0644, ""},
+		{relay + "    sendmail: true\n", 0644, ""},
+		{relay + "    outfile: true\n", 0644, ""},
+		{relay + "    mx_relay: false\n    password: x\n", 0644, "chmod 600"},
+		{relay + "    mx_relay: false\n    password: x\n", 0640, ""},
+		{"news:\n    password: x\n", 0604, "chmod 600"},
+	} {
+		cfgFile := filepath.Join(t.TempDir(), "yamn.yml")
+		if err := os.WriteFile(cfgFile, []byte(tc.yaml), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(cfgFile, tc.mode); err != nil {
+			t.Fatal(err)
+		}
+		c, err := (&Flags{Config: cfgFile}).ParseConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(c.Warnings, "\n")
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("mode %o,\n%swarnings %q, want %q", tc.mode, tc.yaml, got, tc.want)
+		}
 	}
 }

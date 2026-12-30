@@ -177,7 +177,8 @@ mail:
     onion_relay: false
     # Envelope sender; empty means remailer.address
     sender: ""
-    # SMTP login for the relay (only ever sent to smtp_relay, never to an MX)
+    # SMTP login for the relay (only ever sent to smtp_relay, never to an MX).
+    # yamn warns if other users can read a file with a password (chmod 600).
     username: ""
     password: ""
     # From name and address on mail delivered by an exit

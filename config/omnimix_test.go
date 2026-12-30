@@ -111,4 +111,13 @@ func TestOmnimixConfigValues(t *testing.T) {
 	if c.Urls.Fetch {
 		t.Error("urls.fetch should stay off")
 	}
+	// A relay the user added by hand isn't used while mx_relay is on.
+	setProgramDir(t, mark+"[Mail]\nSMTPRelay = smtp.example.org\n")
+	if c, err = (&Flags{}).ParseConfig(); err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "mx_relay") {
+		t.Errorf("Relay not used: error %v, warnings %q", err, c.Warnings)
+	}
+	setProgramDir(t, mark+"[Mail]\nSMTPRelay = smtp.example.org\nMXRelay = no\n")
+	if c, err = (&Flags{}).ParseConfig(); err != nil || len(c.Warnings) != 0 || c.Mail.MXRelay {
+		t.Errorf("MXRelay = no: error %v, warnings %q, mx_relay %v", err, c.Warnings, c.Mail.MXRelay)
+	}
 }
