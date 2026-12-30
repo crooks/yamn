@@ -14,7 +14,8 @@ of the Y-59 fix. Y-66 and Y-68 to Y-72 come from outside reviews
 (Gemini, 2026-12-11), Y-67 from those of 2026-11-23; Y-73 was found by
 go-echolot, Y-74 to Y-76 come from an outside review (2026-12-23), and
 Y-77 from one of 2026-12-25 and Y-78 from one of 2026-12-28. Y-79 was
-found by a load test.
+found by a load test. Y-80 to Y-84 come from an outside review
+(2026-12-29), and Y-85 from the review of their fixes.
 Each status line names the tests that came with the fix.
 
 | ID | Severity | Summary | Status |
@@ -98,6 +99,12 @@ Each status line names the tests that came with the fix.
 | [Y-77](#y-77-after-a-full-disk-every-packet-is-lost-until-a-restart) | Medium | After a full disk every packet is lost until a restart | fixed (`846bba7`, #107) |
 | [Y-78](#y-78-exit-header-checks-miss-header-names-and-a-second-subject) | Medium | Exit header checks miss header names and a second Subject | fixed (`2dec343`) |
 | [Y-79](#y-79-chunk_limit-is-too-low-for-many-large-messages-at-once) | Medium | `chunk_limit` is too low for many large messages at once | fixed (`9888ddf`) |
+| [Y-80](#y-80-replies-of-a-mail-server-are-read-without-a-limit) | High | Replies of a mail server are read without a limit | fixed (`76af816`, #112) |
+| [Y-81](#y-81-the-block-list-misses-other-spellings-of-an-address) | Medium | The block list misses other spellings of an address | fixed (`4058241`, #114) |
+| [Y-82](#y-82-an-exit-mails-accounts-on-its-own-machine) | Low | An exit mails accounts on its own machine | fixed (`9735cf9`, #115) |
+| [Y-83](#y-83-chunks-are-refused-after-chunk_limit-is-lowered) | Low | Chunks are refused after `chunk_limit` is lowered | fixed (`3020725`, `93039c9`, #116) |
+| [Y-84](#y-84-a-mail-in-the-maildir-is-read-whole) | Low | A mail in the Maildir is read whole | fixed (`2b90c00`, #117) |
+| [Y-85](#y-85-a-mail-with-only-invalid-addresses-is-posted-as-news) | Medium | A mail with only invalid addresses is posted as news | fixed (`488c62d`, #113) |
 
 ---
 
@@ -1535,6 +1542,88 @@ Each status line names the tests that came with the fix.
   messages of 1 MB sent within an hour through four exits, 246 were lost.
 - **Status:** fixed in `9888ddf` (branch `fix/79-chunk-limit`). Test:
   `TestExampleDefaults`.
+
+### Y-80: Replies of a mail server are read without a limit
+
+- **Where:** `mail.go` (`smtpSend`).
+- **Impact:** the size of the replies kept in memory was up to the mail
+  server.
+- **Fix:** read at most 1 MiB per session, STARTTLS included. The news code
+  already had such a limit.
+- **Fields:** harm: memory without bound; who: the mail server a message goes
+  to; conditions: default config; verdict: fix now.
+- **Found:** outside review (2026-12-29), confirmed by reading.
+- **Status:** fixed in `76af816` (branch `fix/80-smtp-replies`, #112).
+  Test: `TestSmtpSendReplyLimit`.
+
+### Y-81: The block list misses other spellings of an address
+
+- **Where:** `mail.go` (`destBlocked`).
+- **Impact:** `alice+tag@` reaches a blocked `alice@` at many providers, and
+  a subdomain of a blocked `.onion` name the same onion service.
+- **Fix:** also match the address without its tag, and the `.onion` name
+  without what is before it.
+- **Fields:** harm: policy bypass (unwanted mail); who: any sender;
+  conditions: an address or `.onion` domain in `files.dest_block`; verdict:
+  fix soon.
+- **Found:** outside review (2026-12-29), confirmed by reading.
+- **Status:** fixed in `4058241` (branch `fix/81-destblock-forms`, #114).
+  Test: `TestDestBlock`.
+
+### Y-82: An exit mails accounts on its own machine
+
+- **Where:** `mail.go` (`validRecipient`).
+- **Impact:** `root@localhost` was a valid recipient.
+- **Fix:** refuse `localhost` and `*.localhost`. Names without a dot and
+  private addresses stay allowed for private remailer networks.
+- **Fields:** harm: unwanted mail to the operator's machine; who: any sender;
+  conditions: a mail server on that machine; verdict: issue list only.
+- **Found:** outside review (2026-12-29), confirmed by reading.
+- **Status:** fixed in `9735cf9` (branch `fix/82-localhost-recipient`, #115).
+  Test: `TestValidRecipient`.
+
+### Y-83: Chunks are refused after `chunk_limit` is lowered
+
+- **Where:** `chunker.go` (`EvictOldest`).
+- **Impact:** one partial message at most was dropped to make room. With
+  more chunks stored than the limit allows, new ones were refused, unless
+  they completed a message, until old messages expired (`chunk_expire`, 7
+  days).
+- **Fix:** drop as many of the oldest as needed, or none if all of them
+  aren't enough.
+- **Fields:** harm: data loss; who: the operator, by lowering the limit;
+  conditions: an exit over its limit; verdict: issue list only.
+- **Found:** outside review (2026-12-29), confirmed by reading.
+- **Status:** fixed in `3020725` and `93039c9` (branch `fix/83-evict-more`, #116).
+  Test: `TestEvictLoweredChunkLimit`.
+
+### Y-84: A mail in the Maildir is read whole
+
+- **Where:** `pool.go` (`processMail`).
+- **Impact:** a mail of any size was held in memory; Y-58 limited only the
+  armor.
+- **Fix:** open each file once and read at most 1 MiB of it. `yamn -R` still
+  reads all of its input (Y-64).
+- **Fields:** harm: memory use up to the mail server's size limit; who:
+  anyone who mails the remailer; conditions: default config; verdict: issue
+  list only.
+- **Found:** outside review (2026-12-29), confirmed by reading.
+- **Status:** fixed in `2b90c00` (branch `fix/84-maildir-read`, #117).
+  Test: `TestProcessMailReadLimit`.
+
+### Y-85: A mail with only invalid addresses is posted as news
+
+- **Where:** `mail.go` (`mailPoolFile`).
+- **Impact:** invalid addresses were skipped before the check for a news
+  post, so a mail with a mistyped address and a `Newsgroups` header was
+  posted. yamn(1) says only a message without an address is.
+- **Fix:** don't post a message with an "@" in To, Cc or Bcc.
+- **Fields:** harm: a private mail made public; who: a sender who mistypes
+  the address; conditions: an exit with `news.server`, a group it allows;
+  verdict: fix soon.
+- **Found:** review of the Y-82 fix (2026-12-29).
+- **Status:** fixed in `488c62d` (branch `fix/85-invalid-recipient-news`, #113).
+  Test: `TestNewsInvalidRecipient`.
 
 ## Info
 
