@@ -414,18 +414,30 @@ func isOnion(host string) bool {
 	return host == "onion" || strings.HasSuffix(host, ".onion")
 }
 
+// fullName marks host as a complete DNS name, with a dot at its end.  Without
+// it the resolver goes on with the machine's search domains when the name
+// itself gives no answer: a DNS failure of the recipient's domain then looks
+// as if it didn't exist, and its mail is deleted, or the mail goes to a host
+// in the search domain.  Names without a dot may need the search domain.
+func fullName(host string) string {
+	if !strings.Contains(host, ".") || strings.HasSuffix(host, ".") || net.ParseIP(host) != nil {
+		return host
+	}
+	return host + "."
+}
+
 // DNS lookups for direct MX delivery, at most dnsTimeout each.  Tests replace
 // them.
 var (
 	lookupMX = func(domain string) ([]*net.MX, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
 		defer cancel()
-		return net.DefaultResolver.LookupMX(ctx, domain)
+		return net.DefaultResolver.LookupMX(ctx, fullName(domain))
 	}
 	lookupHost = func(host string) ([]string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
 		defer cancel()
-		return net.DefaultResolver.LookupHost(ctx, host)
+		return net.DefaultResolver.LookupHost(ctx, fullName(host))
 	}
 )
 
@@ -1009,6 +1021,11 @@ var (
 
 // smtpDial opens the TCP connection to an SMTP server.  Tests replace it.
 var smtpDial = func(network, address string) (net.Conn, error) {
+	// The name of the relay is the operator's, who may count on a search
+	// domain.
+	if host, port, err := net.SplitHostPort(address); err == nil && host != cfg.Mail.SMTPRelay {
+		address = net.JoinHostPort(fullName(host), port)
+	}
 	return net.DialTimeout(network, address, smtpDialTimeout)
 }
 

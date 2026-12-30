@@ -119,3 +119,14 @@ func TestUniqueAddresses(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestFullName(t *testing.T) {
+	for host, want := range map[string]string{
+		"mx.example.org": "mx.example.org.", "mx.example.org.": "mx.example.org.",
+		"mailhost": "mailhost", "192.0.2.1": "192.0.2.1", "2001:db8::1": "2001:db8::1",
+	} {
+		if got := fullName(host); got != want {
+			t.Errorf("fullName(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
