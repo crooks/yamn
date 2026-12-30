@@ -21,6 +21,32 @@ import (
 	"github.com/Masterminds/log-go"
 )
 
+// foldHeader returns the header line for name and val.  A line longer than
+// 998 characters, which mail servers can refuse (RFC 5322, 2.1.1), is folded
+// before its spaces into lines of up to 78 characters where they allow it.
+func foldHeader(name, val string) string {
+	line := name + ": " + val
+	if len(line) <= 998 {
+		return line
+	}
+	var out strings.Builder
+	col := 0
+	for i, word := range strings.Split(line, " ") {
+		// The first word of the value stays on the line with the name.
+		if i > 1 && word != "" && col+1+len(word) > 78 {
+			out.WriteString("\n")
+			col = 0
+		}
+		if i > 0 {
+			out.WriteString(" ")
+			col++
+		}
+		out.WriteString(word)
+		col += len(word)
+	}
+	return out.String()
+}
+
 func assemble(msg mail.Message) []byte {
 	buf := new(bytes.Buffer)
 	for h := range msg.Header {
@@ -30,7 +56,7 @@ func assemble(msg mail.Message) []byte {
 		}
 		// Keep every value of a header that occurs more than once.
 		for _, v := range msg.Header[h] {
-			buf.WriteString(h + ": " + v + "\n")
+			buf.WriteString(foldHeader(h, v) + "\n")
 		}
 	}
 	buf.WriteString("\n")
