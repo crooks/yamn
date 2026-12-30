@@ -145,7 +145,8 @@ func TestParseInternalHeader(t *testing.T) {
 // TestMXBackupFallback checks direct MX failover across multiple MX records:
 // unreachable primary falls back to secondary; a 4xx for one of two
 // recipients sends only that recipient to the secondary; a 5xx stops at the
-// primary; and at most 3 hosts are tried per attempt.
+// primary; at most 3 hosts are tried per attempt, and none after a silent
+// one has used up smtpTimeout.
 func TestMXBackupFallback(t *testing.T) {
 	setup := func(t *testing.T, hosts []string, servers map[string]*fakeSMTP) *[]string {
 		t.Helper()
@@ -227,6 +228,27 @@ func TestMXBackupFallback(t *testing.T) {
 		}
 		if want := []string{"mx1.example.invalid:25"}; !slices.Equal(*dialed, want) {
 			t.Errorf("dialed %q, want only primary %q", *dialed, want)
+		}
+	})
+
+	t.Run("silent first ends the attempt", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close() // never accepts, so it never answers
+		oldTimeout := smtpTimeout
+		smtpTimeout = 200 * time.Millisecond
+		defer func() { smtpTimeout = oldTimeout }()
+		dialed := setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx1.example.invalid:25": {ln: ln}})
+		file := writePoolMessage(t, "To: a@example.invalid\n")
+		emailPoolFile(filepath.Base(file))
+		if _, err := os.Stat(file); err != nil {
+			t.Error("pool file dropped after a timeout")
+		}
+		if want := []string{"mx1.example.invalid:25"}; !slices.Equal(*dialed, want) {
+			t.Errorf("dialed %q, want only the silent %q", *dialed, want)
 		}
 	})
 

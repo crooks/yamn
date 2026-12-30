@@ -153,9 +153,11 @@ mail:
     # Deliver directly to the MX of each recipient domain, one SMTP session
     # per domain, so each server only sees its own recipients. A domain
     # without MX records gets the mail at its own address; one with a null
-    # MX, or that doesn't exist, can't receive mail. If DNS fails or a
-    # server defers some recipients (4xx), the message stays in the pool for
-    # them only: the pool file notes who already has it.
+    # MX, or that doesn't exist, can't receive mail. If a server can't be
+    # reached or defers some recipients (4xx), the domain's next MX hosts are
+    # tried for them, up to 3 in all. If that or DNS fails, the message stays
+    # in the pool for those recipients only: the pool file notes who already
+    # has it.
     mx_relay: true
     # Tor SOCKS port (host:port, e.g. 127.0.0.1:9050) for mail to .onion
     # hosts. Mail to user@<v3 address>.onion then goes to that onion service

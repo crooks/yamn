@@ -745,7 +745,9 @@ func relaySend(payload []byte, sendTo []string) (done []string, err error) {
 }
 
 // maxMXHosts is the most MX hosts mxSend tries for one domain in a single
-// delivery attempt.
+// delivery attempt.  No further one is tried once the attempt has taken
+// smtpTimeout, so a server that never answers holds up a batch no longer
+// than it would alone.
 const maxMXHosts = 3
 
 // mxSend delivers payload to the MX of each recipient domain in turn, with
@@ -772,7 +774,11 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 		}
 		left := group
 		var lastErr error
-		for _, mx := range mxs {
+		start := time.Now()
+		for i, mx := range mxs {
+			if i > 0 && time.Since(start) >= smtpTimeout {
+				break
+			}
 			log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(left, ","), mx)
 			d, serr := smtpSend(mx, "25", true, payload, left)
 			done = append(done, d...)
