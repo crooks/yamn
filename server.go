@@ -441,6 +441,12 @@ func nagOperator() {
 			cfg.Mail.Pipe,
 		)
 	}
+	// By their numbers: they can have addresses of people in them.
+	if lines := uselessBlocks(cfg.Files.DestBlock); len(lines) > 0 {
+		log.Warnf("%s: %d line(s) block nobody, the first is line %d. "+
+			"Each needs an address, @domain or @*.domain.",
+			cfg.Files.DestBlock, len(lines), lines[0])
+	}
 	// Complain about excessively small loop values.
 	if cfg.Pool.Loop < 60 {
 		log.Warnf(

@@ -289,10 +289,19 @@ func filterHeaders(h mail.Header) {
 	}
 }
 
+// blockEntry returns the entry in a line of the destination block list, in
+// lower case: its first word, or "" for a blank line or a comment.
+func blockEntry(line string) string {
+	words := strings.Fields(strings.ToLower(line))
+	if len(words) == 0 || strings.HasPrefix(words[0], "#") {
+		return ""
+	}
+	return words[0]
+}
+
 // readDestBlock reads the destination block list.  Each line holds a full
-// address or "@domain"; blank lines and lines starting with "#" are ignored.
-// Entries are lower case.  A missing file is an empty list.  See destBlocked
-// for how they match.
+// address or "@domain".  A missing file is an empty list.  See destBlocked for
+// how the entries match.
 func readDestBlock(filename string) (map[string]bool, error) {
 	list := make(map[string]bool)
 	content, err := os.ReadFile(filename)
@@ -303,13 +312,29 @@ func readDestBlock(filename string) (map[string]bool, error) {
 		return nil, err
 	}
 	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.ToLower(strings.TrimSpace(line))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+		if entry := blockEntry(line); entry != "" {
+			list[entry] = true
 		}
-		list[line] = true
 	}
 	return list, nil
+}
+
+// uselessBlocks returns the numbers of the lines in the destination block list
+// that match no address, such as a domain without an "@" or a pattern of
+// Mixmaster.
+func uselessBlocks(filename string) (lines []int) {
+	content, _ := os.ReadFile(filename)
+	for i, line := range strings.Split(string(content), "\n") {
+		entry := blockEntry(line)
+		addy := entry
+		if domain, ok := strings.CutPrefix(entry, "@"); ok {
+			addy = "x@" + strings.TrimPrefix(domain, "*.")
+		}
+		if entry != "" && !validRecipient(addy) {
+			lines = append(lines, i+1)
+		}
+	}
+	return
 }
 
 // onionBase returns the base "<v3>.onion" host for a .onion subdomain, or

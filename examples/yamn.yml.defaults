@@ -58,11 +58,13 @@ files:
     logfile: yamn.log
     # Destination block list: addresses that must not receive mail from this
     # exit, nor replies to remailer-* requests. One address, "@domain" or
-    # "@*.domain" per line, "#" starts a comment. "@example.com" blocks only
-    # that domain, "@*.example.com" only its subdomains (list both to block
-    # all). Blocking "user@domain" also blocks "user+tag@domain", and blocking
+    # "@*.domain" per line; a line can start with "#" for a comment, or have
+    # one after the entry and a space. "@example.com" blocks only that domain,
+    # "@*.example.com" only its subdomains (list both to block all). Blocking
+    # "user@domain" also blocks "user+tag@domain", and blocking
     # a ".onion" address or domain also matches its subdomains. Read for every
-    # message, so edits apply immediately. A missing file blocks nobody.
+    # message, so edits apply immediately. A missing file blocks nobody. A
+    # remailer warns about lines that can't match any address.
     dest_block: dest.blk
     # Remailer keys, names and addresses as first seen, and changes held by
     # urls.key_pinning. Written by yamn; list it with "yamn --pins".

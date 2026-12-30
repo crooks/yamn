@@ -14,7 +14,7 @@ func TestDestBlock(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "dest.blk")
 	onion := strings.Repeat("a", 56) + ".onion"
 	onion2 := strings.Repeat("b", 56) + ".onion"
-	content := "# Opted out\nalice@example.invalid\n  BOB@Example.invalid  \n" +
+	content := "# Opted out\nalice@example.invalid\n  BOB@Example.invalid \t# asked in 2024\n" +
 		"tagged+only@example.invalid\n+lead@example.invalid\n\n" +
 		"@blocked.invalid\n@*.wild.invalid\n" +
 		"carol@" + onion + "\n@" + onion2 + "\n"
@@ -57,6 +57,17 @@ func TestDestBlock(t *testing.T) {
 		if got := destBlocked(list, addy); got != want {
 			t.Errorf("destBlocked(%q) = %v, want %v", addy, got, want)
 		}
+	}
+	if lines := uselessBlocks(file); len(lines) > 0 {
+		t.Errorf("lines %v count as useless", lines)
+	}
+	useless := "# comment\nexample.invalid\n\nBob <bob@example.invalid>\n@*example.invalid\n" +
+		"bob@example.invalid\n/.*@example\\.invalid/\n"
+	if err := os.WriteFile(file, []byte(useless), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := uselessBlocks(file), []int{2, 4, 5, 7}; !slices.Equal(got, want) {
+		t.Errorf("useless lines %v, want %v", got, want)
 	}
 	missing, err := readDestBlock(filepath.Join(t.TempDir(), "missing.blk"))
 	if err != nil || len(missing) != 0 {
