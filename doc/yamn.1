@@ -192,9 +192,9 @@ Flush the outbound pool.  Useful for client mode and remailer testing but
 should not be used on an in-production remailer.  Only one process sends from
 a pool at a time (it locks
 .IR pooldir /.lock);
-if another one, such as a remailer started with
-.BR --daemon ,
-is sending, nothing is flushed.
+while a remailer started with
+.BR --daemon
+runs, or another process is sending, nothing is flushed.
 With
 .B "remailer.daemon: true"
 in the config yamn only warns and leaves the pool to the daemon, as flushing it

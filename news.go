@@ -108,10 +108,12 @@ func newsArticle(h mail.Header) error {
 }
 
 // newsMessageID derives the Message-ID from the pool file, so that a retry
-// after a lost reply can't post the article a second time.  The file's random
-// name keeps apart two messages that are otherwise the same.
+// after a lost reply can't post the article a second time.  The file's first
+// name, whose random part a retry keeps, keeps apart two messages that are
+// otherwise the same.
 func newsMessageID(filename string, content []byte) string {
-	sum := sha256.Sum256(append([]byte(filepath.Base(filename)+"\n"), content...))
+	_, random := splitPoolName(filepath.Base(filename))
+	sum := sha256.Sum256(append([]byte("m"+random+"\n"), content...))
 	return fmt.Sprintf("<%x@%s>", sum[:16], mailDomain())
 }
 

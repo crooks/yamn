@@ -256,12 +256,13 @@ pool:
     loop: 300
     # Delete outbound messages older than this many days. Messages are
     # retried until then after a temporary failure (4xx reply, network or DNS
-    # error). A permanent (5xx) rejection by the recipient's own mail server
-    # deletes the message at once; recipients rejected with 5xx are skipped
-    # and the others still get it. Through smtp_relay, only an address error
-    # (5.1.x) counts as permanent; other 5xx replies there (e.g. relaying
-    # denied) are retried. Expired messages are also removed while the pool
-    # is too small to send.
+    # error): after 15 minutes, after 30, then every hour. They have left the
+    # mix then and don't count for size and min_send. A permanent (5xx)
+    # rejection by the recipient's own mail server deletes the message at
+    # once; recipients rejected with 5xx are skipped and the others still get
+    # it. Through smtp_relay, only an address error (5.1.x) counts as
+    # permanent; other 5xx replies there (e.g. relaying denied) are retried.
+    # Expired messages are also removed while the pool is too small to send.
     max_age: 28
     # Delete mail in Maildir/.rejected (incoming mail that isn't a yamn
     # message) older than this many days. Bounces there can quote messages

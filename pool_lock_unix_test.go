@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // holdPoolLock takes the pool lock as another process would and returns a
@@ -71,5 +72,40 @@ func TestPoolBatchLocked(t *testing.T) {
 	sendPoolBatch()
 	if _, _, delivered := server.result(); !delivered {
 		t.Fatal("the pool run should send once the lock is free")
+	}
+}
+
+// TestPoolFlushBesideDaemon checks that "yamn -S" sends nothing while a
+// daemon runs, also between two of its batches: the messages that are left
+// wait for others to mix with.
+func TestPoolFlushBesideDaemon(t *testing.T) {
+	server, file := setupPoolLockTest(t)
+	cancel := withStopCtx(t)
+	done := make(chan struct{})
+	go func() {
+		serverPoolOutboundSend()
+		close(done)
+	}()
+	// The daemon has the lock once it can't be taken any more.  If it tried
+	// just while this has it, it tries again after 10 seconds.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		unlock, err := lockPool()
+		if err != nil {
+			break
+		}
+		unlock()
+		if time.Now().After(deadline) {
+			t.Error("the daemon doesn't hold the pool lock between its batches")
+			break
+		}
+	}
+	poolOutboundSend()
+	cancel()
+	<-done
+	if _, _, delivered := server.result(); delivered {
+		t.Error("the flush sent a message the daemon was mixing")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the message left the pool: %s", err)
 	}
 }

@@ -158,11 +158,19 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		}
 
 		file := writePoolMessage(t, "To: a@one.invalid, b@two.invalid\n")
-		emailPoolFile(filepath.Base(file))
+		sendPoolFiles([]string{filepath.Base(file)}, 0)
 
+		if _, err := os.Stat(file); err == nil {
+			t.Error("a message that has left in part goes back into the mix")
+		}
+		names := poolFilesNames(t, cfg.Files.Pooldir, "d")
+		if len(names) != 1 {
+			t.Fatalf("%d messages wait for another try, want the one for b@two.invalid", len(names))
+		}
+		file = filepath.Join(cfg.Files.Pooldir, names[0])
 		after, err := os.ReadFile(file)
 		if err != nil {
-			t.Fatalf("pool file should stay for b@two.invalid: %v", err)
+			t.Fatal(err)
 		}
 		_, done, ok := parseInternalHeader(after)
 		if !ok || !slices.Equal(done, []string{"a@one.invalid"}) {
@@ -214,12 +222,12 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 			return nil, errors.New("connection refused")
 		}
 		file := writePoolMessage(t, "To: a@example.invalid\n")
-		emailPoolFile(filepath.Base(file))
+		sendPoolFiles([]string{filepath.Base(file)}, 0)
 		if !slices.Equal(dialed, []string{"mx1.example.invalid:25"}) {
 			t.Errorf("dialed %v, want only [mx1.example.invalid:25]", dialed)
 		}
 		if _, err := os.Stat(file); err != nil {
-			t.Errorf("pool file should stay after stopping between MX hosts: %v", err)
+			t.Errorf("a stop counts as a failed delivery: %v", err)
 		}
 	})
 
@@ -246,7 +254,7 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			sendPoolFiles(names)
+			sendPoolFiles(names, 0)
 		}()
 		<-allBusy
 		cancel()

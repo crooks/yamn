@@ -77,11 +77,6 @@ func loopServer() (err error) {
 		log.Error(err)
 		os.Exit(1)
 	}
-	// A single run or a stopped daemon returns: release the databases.
-	defer func() {
-		IDDb.Close()
-		ChunkDb.Close()
-	}()
 	// The once-a-day limit on remailer-* replies also holds across runs.
 	// Read it only now: holding the database locks, no other remailer on
 	// these files can write it until this one ends.
@@ -211,21 +206,26 @@ func loopServer() (err error) {
 			hourly = time.Now()
 		}
 
-		// Break out of the loop if we're not running as a daemon.  A
-		// single run reads, processes and sends: without the daemon's
-		// pool goroutine, send one pool batch (and the remailer-*
-		// replies) here, unless -S flushes the whole pool afterwards.
+		// Break out of the loop if we're not running as a daemon
 		if !runAsDaemon {
-			if !flag.Send {
-				sendPoolBatch()
-			}
 			break
 		}
 
 		// And rest a while
 		rest(60 * time.Second)
 	} // End of server loop
-	if runAsDaemon {
+	// Release the databases before sending: a single run that sends for
+	// long mustn't keep the next one from reading mail.
+	IDDb.Close()
+	ChunkDb.Close()
+	if !runAsDaemon {
+		// A single run reads, processes and sends: without the daemon's
+		// pool goroutine, send one pool batch (and the remailer-*
+		// replies) here, unless -S flushes the whole pool afterwards.
+		if !flag.Send {
+			sendPoolBatch()
+		}
+	} else {
 		log.Info("Stopping: finishing the mails being sent")
 		select {
 		case <-poolDone:

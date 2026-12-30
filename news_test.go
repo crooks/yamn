@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"net/textproto"
 	"os"
@@ -106,8 +108,9 @@ func TestNewsPost(t *testing.T) {
 	msg := "Newsgroups: alt.test, alt.privacy.anon-server\nSubject: hi\n" +
 		"Control: cancel <x@y>\nApproved: me@example.org\n\nbody\n.\nend\n"
 	var ids []string
-	for range 2 {
-		del, err := postFile(t, msg)
+	// The second is the first one's name after a failed delivery.
+	for _, name := range []string{"m1", "d1-1"} {
+		del, err := postFileAs(t, name, msg)
 		if err != nil || !del {
 			t.Fatalf("del=%v err=%v", del, err)
 		}
@@ -125,6 +128,9 @@ func TestNewsPost(t *testing.T) {
 	}
 	if ids[0] == "" || ids[0] != ids[1] {
 		t.Errorf("a retry needs the same Message-ID: %q", ids)
+	}
+	if want := fmt.Sprintf("<%x@", sha256.Sum256([]byte("m1\n"+msg)))[:33]; !strings.HasPrefix(ids[0], want) {
+		t.Errorf("Message-ID %s, want %s..., as in the versions before", ids[0], want)
 	}
 	if _, err := postFileAs(t, "m2", msg); err != nil {
 		t.Fatal(err)
