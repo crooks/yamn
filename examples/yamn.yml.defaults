@@ -259,14 +259,15 @@ pool:
     # 4 with smtp_relay, pipe or outfile, and as many of those tried again), so
     # a slow mail server doesn't hold up the others.
     loop: 300
-    # Delete outbound messages older than this many days. Messages are
-    # retried until then after a temporary failure (4xx reply, network or DNS
-    # error): after 15 minutes, after 30, then every hour. They have left the
-    # mix then and don't count for size and min_send. A permanent (5xx)
-    # rejection by the recipient's own mail server deletes the message at
-    # once; recipients rejected with 5xx are skipped and the others still get
-    # it. Through smtp_relay, only an address error (5.1.x) counts as
-    # permanent; other 5xx replies there (e.g. relaying denied) are retried.
+    # Delete outbound messages older than this many days (a client's after 11
+    # at the latest, as remailers refuse older packets). Messages are retried
+    # until then after a temporary failure (4xx reply, network or DNS error):
+    # after 15 minutes, after 30, then every hour. They have left the mix then
+    # and don't count for size and min_send. A permanent (5xx) rejection by the
+    # recipient's own mail server deletes the message at once; recipients
+    # rejected with 5xx are skipped and the others still get it. Through
+    # smtp_relay, only an address error (5.1.x) counts as permanent; other 5xx
+    # replies there (e.g. relaying denied) are retried.
     # Expired messages are also removed while the pool is too small to send.
     # At most 1 GB of messages (100000) wait for another try; over that, those
     # with the most failed tries are deleted.

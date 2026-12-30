@@ -21,6 +21,7 @@ type statistics struct {
 	outLoop    atomic.Int64
 	outRandhop atomic.Int64
 	outPlain   atomic.Int64
+	outDropped atomic.Int64 // not reported: for the exit status of --send
 }
 
 // counters returns the counters in report order.

@@ -203,6 +203,11 @@ With
 .B "remailer.daemon: true"
 in the config yamn only warns and leaves the pool to the daemon, as flushing it
 would undo the mixing.
+.IP
+A client's mails that have waited for more than 11 days are deleted, not sent:
+remailers refuse old packets.  The dates in a packet are close to when it was
+encrypted, so send within a day or two, or the remailers it passes can tell it
+from the others.
 .TP
 .B "--stdout"
 Write the encrypted mails to STDOUT instead of storing them in the Pool, so
@@ -249,6 +254,11 @@ header, or more than two arguments.
 Every chunk and copy is encrypted before the first one is pooled, so after
 such an error nothing of the message is sent.  A dummy message that can't be
 built only gives a warning.
+.PP
+A client also exits with 1 when
+.B -S
+deleted mails from the pool because they were too old or a server refused them
+for good.  Mails that wait for another try only give a warning.
 .PP
 With
 .BR -R / --read-mail ,

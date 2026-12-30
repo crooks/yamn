@@ -277,11 +277,12 @@ func popstr(s *[]string) (element string) {
 }
 
 // writeInternalHeader inserts a Yamn internal header containing the pooled
-// date.  This is useful for performing expiry on old messages.
+// date, for performing expiry on old messages.  It's UTC, like the dates in
+// the packets.
 func writeInternalHeader(w io.Writer) {
 	dateHeader := fmt.Sprintf(
 		"Yamn-Pooled-Date: %s\n",
-		time.Now().Format(shortdate),
+		time.Now().UTC().Format(shortdate),
 	)
 	w.Write([]byte(dateHeader))
 }

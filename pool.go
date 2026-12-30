@@ -313,6 +313,8 @@ func poolOutboundSend() {
 	if flag.Remailer {
 		// During normal operation, the pool shouldn't be flushed.
 		log.Warn("Flushing outbound remailer pool")
+	} else {
+		cfg.Pool.MaxAge = min(cfg.Pool.MaxAge, clientMaxAge)
 	}
 	for _, f := range retryFiles() {
 		filenames = append(filenames, f.name)
@@ -320,6 +322,11 @@ func poolOutboundSend() {
 	replies, _ := readDir(cfg.Files.Pooldir, "r")
 	sendPoolFiles(append(filenames, replies...), 0)
 }
+
+// clientMaxAge is how many days a client's packets can wait for --send.
+// Remailers refuse them after 14 (remailer.max_age), and the dates in a packet
+// are up to 3 days older than the packet.
+const clientMaxAge = 11
 
 // emailPoolFile tries to email a given file from the Pool.  The file is then
 // deleted, unless it has to be tried again.  It reports whether that's to be
@@ -338,6 +345,7 @@ func emailPoolFile(filename string) (failed bool) {
 			// If delFlag is true, we delete the file, even though
 			// mailing failed.
 			poolDelete(filename)
+			stats.outDropped.Add(1)
 		}
 		var pe *pendingError
 		partly := errors.As(err, &pe) && pe.todo < pe.total

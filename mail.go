@@ -624,16 +624,9 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	}
 	age := poolFileAge(filename, content)
 	if age > cfg.Pool.MaxAge {
-		// The message has expired.  Give up trying to send it.
-		log.Infof(
-			"%s: Refusing to mail pool file. Exceeds max age of %d days",
-			filename,
-			cfg.Pool.MaxAge,
-		)
-		// Set deletion flag.  We don't want to retain old messages
-		// forever.
-		delFlag = true
-		return
+		// The message has expired.  Give up trying to send it, and delete it:
+		// we don't want to retain old messages forever.
+		return true, safeErrorf("%s: older than %d days", filename, cfg.Pool.MaxAge)
 	}
 	if age > 0 {
 		log.Tracef("Mailing pooled file that's %d days old.", age)

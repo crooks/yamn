@@ -174,6 +174,10 @@ func main() {
 	if flag.Send {
 		// Flush the outbound pool
 		poolOutboundSend()
+		if n := stats.outDropped.Load(); n > 0 && !flag.Remailer {
+			fmt.Fprintf(os.Stderr, "%d of the mails in the pool were too old or refused for good, and are deleted\n", n)
+			os.Exit(1)
+		}
 	}
 }
 
