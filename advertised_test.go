@@ -184,3 +184,25 @@ func TestEnsureKeyAdvertised(t *testing.T) {
 		}
 	}
 }
+// TestHourlyKeyCheck checks that the next key is made when it's time, not at
+// midnight only.
+func TestHourlyKeyCheck(t *testing.T) {
+	setupTestConfig(t)
+	s := newTestSecring()
+	pub, sec := eccGenerate()
+	first := s.Insert(pub, sec)
+	s.WriteSecret(first)
+	s.WritePublic(pub, first)
+	hourlyKeyCheck(s)
+	if s.Count() != 1 {
+		t.Fatal("a new key though the first one is good")
+	}
+	// As if key.txt had another key, or an old one.
+	if err := os.WriteFile(cfg.Files.Pubkey, []byte("nothing\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hourlyKeyCheck(s)
+	if id, err := s.CheckAdvertised(); err != nil || id == first {
+		t.Errorf("advertising %s (error %v), want a new key", id, err)
+	}
+}

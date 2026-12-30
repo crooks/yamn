@@ -183,13 +183,6 @@ func loopServer() (err error) {
 		// Hourly events
 		if time.Since(hourly) > time.Hour {
 			log.Trace("Performing hourly events")
-			/*
-				The following two conditions try to import new
-				pubring and mlist2 URLs.  If they fail, a
-				warning is logged but no further action is
-				taken.  It's better to have old keys/stats than
-				none.
-			*/
 			// Retrieve Mlist2 and Pubring URLs
 			refreshKeyring(false)
 			// Import pubring.mix again if it has changed, or while key
@@ -203,6 +196,7 @@ func loopServer() (err error) {
 					log.Warnf("Importing %s: %s", cfg.Files.Pubring, err)
 				}
 			}
+			hourlyKeyCheck(secret)
 			checkPublishedKeys(secret, time.Now())
 			// Report throughput
 			stats.report()
@@ -313,6 +307,15 @@ func ensureKey(secret *keymgr.Secring) bool {
 		return true
 	}
 	return false
+}
+
+// hourlyKeyCheck makes the next key as soon as the current one has 48 hours
+// left.  Midnight is too late for that where it comes shortly before midnight
+// UTC, when keys change: in the Central European winter, 25 hours were left.
+func hourlyKeyCheck(secret *keymgr.Secring) {
+	if _, err := secret.CheckAdvertised(); err != nil {
+		ensureKey(secret)
+	}
 }
 
 // startupKeys makes sure key.txt advertises a usable key with the current
