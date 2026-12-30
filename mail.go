@@ -148,8 +148,7 @@ func validRecipient(addy string) bool {
 			return false
 		}
 	}
-	lowerDomain := strings.ToLower(domain)
-	if lowerDomain == "localhost" || strings.HasSuffix(lowerDomain, ".localhost") {
+	if thisMachine(strings.ToLower(domain)) {
 		return false
 	}
 	for _, label := range strings.Split(domain, ".") {
@@ -161,6 +160,25 @@ func validRecipient(addy string) bool {
 		}
 	}
 	return true
+}
+
+// thisMachine reports whether domain, in lower case, names the machine yamn
+// runs on: its own mail server trusts a local client more than others.
+// Besides localhost these are the names that common /etc/hosts files have,
+// "localhost" in any domain, which many domains point to 127.0.0.1, and
+// loopback addresses, also in the forms some resolvers take ("127.1").
+func thisMachine(domain string) bool {
+	labels := strings.Split(domain, ".")
+	first, last := labels[0], labels[len(labels)-1]
+	switch first {
+	case "localhost", "localhost4", "localhost6", "ip6-localhost", "ip6-loopback":
+		return true
+	}
+	if strings.Trim(last, "0123456789") == "" || strings.HasPrefix(last, "0x") {
+		ip := net.ParseIP(domain)
+		return ip == nil || ip.IsLoopback() || ip.IsUnspecified()
+	}
+	return last == "localhost"
 }
 
 // isAlnum reports whether c is an ASCII letter or digit.
