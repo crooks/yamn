@@ -286,11 +286,9 @@ func mixprep() {
 			encoded = append(encoded, encodedMail{sendTo, yamnMsg})
 		} // End of copies loop
 	} // End of fragments loop
-	for _, m := range encoded {
-		if err = outputMessage(m.sendTo, m.msg); err != nil {
-			log.Error(err)
-			os.Exit(1)
-		}
+	if err = outputMessages(encoded); err != nil {
+		log.Error(err)
+		os.Exit(1)
 	}
 
 	// Decide if we want to inject a dummy.  Not with --stdout: dummies are
@@ -322,17 +320,38 @@ func parseChain(s string) ([]string, error) {
 // mailOutput receives the encrypted mails with --stdout.  Tests replace it.
 var mailOutput io.Writer = os.Stdout
 
-// outputMessage hands an encrypted mail for its first hop to the pool, or
-// with --stdout prints it as an mbox entry instead.
-func outputMessage(sendTo string, yamnMsg []byte) error {
-	if !flag.Stdout {
-		return writeMessageToPool(sendTo, yamnMsg)
+// outputMessages writes every encoded packet of a message to the pool (or
+// stdout).  If a pool write fails part way, the files already pooled for
+// this message are removed so no partial message is left to be sent.
+func outputMessages(encoded []encodedMail) error {
+	var pooled []string
+	for _, m := range encoded {
+		name, err := outputMessage(m.sendTo, m.msg)
+		if err != nil {
+			for _, f := range pooled {
+				poolDelete(f)
+			}
+			return err
+		}
+		if name != "" {
+			pooled = append(pooled, name)
+		}
 	}
+	return nil
+}
+
+// outputMessage hands an encrypted mail for its first hop to the pool, or
+// with --stdout prints it as an mbox entry instead.  It returns the pool
+// filename when a file was written to the pool.
+func outputMessage(sendTo string, yamnMsg []byte) (string, error) {
 	mail := new(bytes.Buffer)
 	if err := writeYamnMail(mail, sendTo, yamnMsg); err != nil {
-		return err
+		return "", err
 	}
-	return writeMbox(mailOutput, mail.Bytes())
+	if !flag.Stdout {
+		return writePoolFile("m", internalHeader(), mail.Bytes())
+	}
+	return "", writeMbox(mailOutput, mail.Bytes())
 }
 
 // numCopies returns how many copies of each chunk to send: the --copies flag
