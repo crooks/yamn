@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/crooks/yamn/keymgr"
 )
@@ -125,5 +126,54 @@ func TestGenerateKeypairSecretFirst(t *testing.T) {
 	}
 	if _, err := r.GetSK(ids[0]); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestEnsureKeyExpiredAdvertised checks the midnight key check of a running
+// remailer: after a clock correction key.txt can advertise an expired key
+// while another one is active.
+func TestEnsureKeyExpiredAdvertised(t *testing.T) {
+	setupTestConfig(t)
+	s := newTestSecring()
+	pubA, secA := eccGenerate()
+	idA := s.Insert(pubA, secA)
+	s.WriteSecret(idA)
+	a, err := os.ReadFile(cfg.Files.Secring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB, secB := eccGenerate()
+	idB := s.Insert(pubB, secB)
+	s.WriteSecret(idB)
+	s.WritePublic(pubB, idB)
+	// B was generated while the clock was 20 days behind.
+	both, err := os.ReadFile(cfg.Files.Secring)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := string(both[len(a):])
+	now := time.Now().UTC()
+	for _, days := range []int{0, 14} {
+		b = strings.Replace(b, now.AddDate(0, 0, days).Format("2006-01-02"), now.AddDate(0, 0, days-20).Format("2006-01-02"), 1)
+	}
+	if err := os.WriteFile(cfg.Files.Secring, append(a, b...), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	r := newTestSecring()
+	if err := r.ImportSecring(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.CheckAdvertised(); err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("advertised key: %v, want expired", err)
+	}
+	if !ensureKey(r) {
+		t.Error("no new key generated")
+	}
+	if adv, err := r.CheckAdvertised(); err != nil || adv == idA || adv == idB {
+		t.Errorf("advertising %s, %v; want a new key", adv, err)
+	}
+	if ensureKey(r) {
+		t.Error("a second new key generated")
 	}
 }
