@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -81,4 +84,98 @@ func TestPoolSendConcurrent(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	<-done
+}
+
+// TestMXSendTimeLimit checks that a message to several domains whose mail
+// servers never answer takes one smtpTimeout, not one per domain, and that
+// the domain after them gets its mail in the same attempt.
+func TestMXSendTimeLimit(t *testing.T) {
+	setupMXDelivery(t, nil)
+	oldTimeout := smtpTimeout
+	smtpTimeout = 2 * time.Second
+	t.Cleanup(func() { smtpTimeout = oldTimeout })
+	dialGood := smtpDial
+	smtpDial = func(network, address string) (net.Conn, error) {
+		if address == "mx.good.invalid:25" {
+			return dialGood(network, address)
+		}
+		c, s := net.Pipe()
+		t.Cleanup(func() { s.Close() })
+		return c, nil
+	}
+	start := time.Now()
+	done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{
+		"a@silent1.invalid", "a@silent2.invalid", "a@silent3.invalid", "a@silent4.invalid", "a@good.invalid",
+	}, smtpTimeout)
+	if elapsed := time.Since(start); elapsed > 2*smtpTimeout {
+		t.Errorf("the attempt took %s, want about %s", elapsed.Round(time.Millisecond), smtpTimeout)
+	}
+	if !slices.Equal(done, []string{"a@good.invalid"}) {
+		t.Errorf("done %q, want a@good.invalid", done)
+	}
+	if err == nil || errors.Is(err, errPermanent) {
+		t.Errorf("error %v, want one that keeps the other recipients", err)
+	}
+}
+
+// TestMXSendStallAtData checks that a mail server that accepts the recipient,
+// but never asks for the message, takes no more than its share of the time.
+func TestMXSendStallAtData(t *testing.T) {
+	setupMXDelivery(t, nil)
+	oldTimeout := smtpTimeout
+	smtpTimeout = 2 * time.Second
+	t.Cleanup(func() { smtpTimeout = oldTimeout })
+	dialGood := smtpDial
+	stalled := newFakeSMTP(t, nil, false, "DATA")
+	smtpDial = func(network, address string) (net.Conn, error) {
+		if address == "mx.good.invalid:25" {
+			return dialGood(network, address)
+		}
+		return net.Dial(network, stalled.ln.Addr().String())
+	}
+	done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@stalled.invalid", "a@good.invalid"}, smtpTimeout)
+	if !slices.Equal(done, []string{"a@good.invalid"}) {
+		t.Errorf("done %q (%v), want a@good.invalid", done, err)
+	}
+}
+
+// lateConn is a connection to a server that waits before it answers.
+type lateConn struct {
+	net.Conn
+	once sync.Once
+	wait time.Duration
+}
+
+func (c *lateConn) Read(p []byte) (int, error) {
+	c.once.Do(func() { time.Sleep(c.wait) })
+	return c.Conn.Read(p)
+}
+
+// TestFirstAttemptTimeLimit checks that the first attempt, which the mix
+// waits for, gives up on a slow server early, and that a retry delivers.
+func TestFirstAttemptTimeLimit(t *testing.T) {
+	server := setupMXDelivery(t, nil)
+	oldFirst := firstTimeout
+	firstTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { firstTimeout = oldFirst })
+	dial := smtpDial
+	smtpDial = func(network, address string) (net.Conn, error) {
+		c, err := dial(network, address)
+		return &lateConn{Conn: c, wait: 2 * time.Second}, err
+	}
+	name := filepath.Base(writePoolMessage(t, "To: a@example.invalid\n"))
+	if !emailPoolFile(name) {
+		t.Fatal("the first attempt waited for the slow server")
+	}
+	putOff(name)
+	retries, err := readDir(cfg.Files.Pooldir, "d")
+	if err != nil || len(retries) != 1 {
+		t.Fatalf("files to try again: %q, error %v", retries, err)
+	}
+	if emailPoolFile(retries[0]) {
+		t.Error("the retry didn't wait for the slow server either")
+	}
+	if _, _, delivered := server.result(); !delivered {
+		t.Error("the message wasn't delivered")
+	}
 }

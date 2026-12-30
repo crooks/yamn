@@ -23,22 +23,6 @@ import (
 	//"github.com/codahale/blake2"
 )
 
-// min returns the lower of two integers
-func min(x, y int) int {
-	if x < y {
-		return x
-	}
-	return y
-}
-
-// max returns the higher of two integers
-func max(x, y int) int {
-	if x > y {
-		return x
-	}
-	return y
-}
-
 // daysAgo takes a timestamp and returns an integer of its age in days.
 func daysAgo(date time.Time) (days int) {
 	age := time.Since(date)

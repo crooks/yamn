@@ -157,7 +157,9 @@ mail:
     # reached or defers some recipients (4xx), the domain's next MX hosts are
     # tried for them, up to 3 in all. If that or DNS fails, the message stays
     # in the pool for those recipients only: the pool file notes who already
-    # has it.
+    # has it. An exit is better off with a mail server of its own as
+    # smtp_relay: many messages to servers that never answer would hold up
+    # the others here, while a mail server queues them.
     mx_relay: true
     # Tor SOCKS port (host:port, e.g. 127.0.0.1:9050) for mail to .onion
     # hosts. Mail to user@<v3 address>.onion then goes to that onion service
@@ -250,9 +252,10 @@ pool:
     # Minimum number of messages to consider sending
     min_send: 5
     # Seconds between pool runs in daemon mode (at least 120). Each run also
-    # sends the waiting remailer-* replies (one attempt each, not mixed). Up
-    # to 4 files are sent at the same time, so a slow mail server doesn't
-    # hold up the others.
+    # sends the waiting remailer-* replies (one attempt each, not mixed).
+    # Several files are sent at the same time (up to 20 with direct delivery,
+    # 4 with smtp_relay, pipe or outfile, and as many of those tried again), so
+    # a slow mail server doesn't hold up the others.
     loop: 300
     # Delete outbound messages older than this many days. Messages are
     # retried until then after a temporary failure (4xx reply, network or DNS

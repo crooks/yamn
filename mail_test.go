@@ -77,7 +77,7 @@ type fakeSMTP struct {
 	ln        net.Listener
 	tlsConf   *tls.Config // nil: STARTTLS is not offered
 	offerAuth bool
-	stall     string            // "greeting" or "MAIL": stop responding at that point
+	stall     string            // "greeting", "MAIL" or "DATA": stop responding there
 	closed    chan struct{}     // closed when a stalled client hangs up
 	rcptReply map[string]string // RCPT replies by address (default "250 OK")
 	dataReply string            // reply after the message (default "250 Queued")
@@ -177,7 +177,7 @@ func (s *fakeSMTP) serve(conn net.Conn) {
 			s.usedAuth = true
 			s.mu.Unlock()
 			tp.PrintfLine("235 Authenticated")
-		case strings.HasPrefix(cmd, "MAIL") && s.stall == "MAIL":
+		case strings.HasPrefix(cmd, "MAIL") && s.stall == "MAIL", cmd == "DATA" && s.stall == "DATA":
 			s.waitForHangup(conn)
 			return
 		case strings.HasPrefix(cmd, "RCPT"):
@@ -439,7 +439,7 @@ func TestIsLoopbackHost(t *testing.T) {
 // its greeting or in the middle of the session, makes smtpSend give up after
 // smtpTimeout and close the connection.
 func TestSmtpSendTimeout(t *testing.T) {
-	for _, stall := range []string{"greeting", "MAIL"} {
+	for _, stall := range []string{"greeting", "MAIL", "DATA"} {
 		t.Run("stall at "+stall, func(t *testing.T) {
 			setupTestConfig(t)
 			cfg.Mail.SMTPRelay = "localhost"

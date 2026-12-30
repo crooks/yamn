@@ -14,6 +14,7 @@ import (
 	"net/textproto"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -413,11 +414,22 @@ func isOnion(host string) bool {
 	return host == "onion" || strings.HasSuffix(host, ".onion")
 }
 
-// DNS lookups for direct MX delivery.  Tests replace them.
+// DNS lookups for direct MX delivery, at most dnsTimeout each.  Tests replace
+// them.
 var (
-	lookupMX   = net.LookupMX
-	lookupHost = net.LookupHost
+	lookupMX = func(domain string) ([]*net.MX, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
+		defer cancel()
+		return net.DefaultResolver.LookupMX(ctx, domain)
+	}
+	lookupHost = func(host string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
+		defer cancel()
+		return net.DefaultResolver.LookupHost(ctx, host)
+	}
 )
+
+const dnsTimeout = 30 * time.Second
 
 // mxLookup returns the usable MX hosts for a given email address, in order
 // of preference.  An error marked errPermanent means the domain doesn't
@@ -652,9 +664,14 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 		log.Infof("%s: every recipient was done with by an earlier run", filename)
 		return
 	}
+	// The mix waits for a message's first attempt.
+	limit := smtpTimeout
+	if failures, _ := splitPoolName(filepath.Base(filename)); failures == 0 {
+		limit = min(limit, firstTimeout)
+	}
 	// Temporary errors keep the file for the next pool run.  Permanent
 	// ones delete it: retrying won't help.
-	done, err := mailRecipients(assemble(*msg), todo)
+	done, err := mailRecipients(assemble(*msg), todo, limit)
 	if len(done) >= len(todo) {
 		if errors.Is(err, errPermanent) {
 			delFlag = true
@@ -695,7 +712,7 @@ func withoutAddresses(all, remove []string) (left []string) {
 // mailBytes mails payload to sendTo and reports whether that worked; see
 // mailRecipients.
 func mailBytes(payload []byte, sendTo []string) error {
-	_, err := mailRecipients(payload, sendTo)
+	_, err := mailRecipients(payload, sendTo, smtpTimeout)
 	return err
 }
 
@@ -705,8 +722,8 @@ func mailBytes(payload []byte, sendTo []string) error {
 // at least one got it, errPermanent when every recipient is done and none
 // got it, and a temporary error when some recipients still need a try.  The
 // pipe and outfile methods give no result per recipient, so for them it's
-// all or nothing.
-func mailRecipients(payload []byte, sendTo []string) (done []string, err error) {
+// all or nothing.  limit is the time direct MX delivery may take.
+func mailRecipients(payload []byte, sendTo []string, limit time.Duration) (done []string, err error) {
 	log.Tracef("Message recipients are: %s", strings.Join(sendTo, ","))
 	switch {
 	case cfg.Mail.Outfile:
@@ -724,9 +741,9 @@ func mailRecipients(payload []byte, sendTo []string) (done []string, err error) 
 		}
 		done = sendTo
 	case usesSMTPRelay():
-		done, err = relaySend(payload, sendTo)
+		done, err = relaySend(payload, sendTo, limit)
 	default:
-		done, err = mxSend(payload, sendTo)
+		done, err = mxSend(payload, sendTo, limit)
 	}
 	return
 }
@@ -745,7 +762,7 @@ func usesSMTPRelay() bool {
 // most likely can't reach them (and might look the name up in DNS):
 // through mail.tor_socks, or without it refused for good, as yamn(1) says.
 // It returns like mailRecipients.
-func relaySend(payload []byte, sendTo []string) (done []string, err error) {
+func relaySend(payload []byte, sendTo []string, limit time.Duration) (done []string, err error) {
 	var viaRelay, onion []string
 	for _, a := range sendTo {
 		if isOnion(a[strings.LastIndex(a, "@")+1:]) {
@@ -761,7 +778,7 @@ func relaySend(payload []byte, sendTo []string) (done []string, err error) {
 	if len(viaRelay) > 0 {
 		done, relayErr = smtpSend(cfg.Mail.SMTPRelay, cfg.Mail.SMTPPort, false, payload, viaRelay)
 	}
-	d, onionErr := mxSend(payload, onion)
+	d, onionErr := mxSend(payload, onion, limit)
 	done = append(done, d...)
 	temporary := func(e error) bool { return e != nil && !errors.Is(e, errPermanent) }
 	switch {
@@ -781,23 +798,48 @@ func relaySend(payload []byte, sendTo []string) (done []string, err error) {
 }
 
 // maxMXHosts is the most MX hosts mxSend tries for one domain in a single
-// delivery attempt.  No further one is tried once the attempt has taken
-// smtpTimeout, so a server that never answers holds up a batch no longer
-// than it would alone.
+// delivery attempt.
 const maxMXHosts = 3
+
+// errNoTime keeps the recipients for whom an attempt has no time left.
+var errNoTime = safeErrorf("no time left in this attempt")
+
+// noFurther says why a delivery can't go on until end, or returns nil.
+func noFurther(end time.Time) error {
+	switch {
+	case stopping():
+		return errStopping
+	case !time.Now().Before(end):
+		return errNoTime
+	}
+	return nil
+}
+
+// share returns when the first of n equal parts of the time until end ends.
+func share(end time.Time, n int) time.Time {
+	return time.Now().Add(time.Until(end) / time.Duration(n))
+}
 
 // mxSend delivers payload to the MX hosts of each recipient domain in turn,
 // with separate SMTP sessions for each domain, so every server only learns
 // its own recipients.  It returns like mailRecipients.
-func mxSend(payload []byte, sendTo []string) (done []string, err error) {
+//
+// The attempt ends after about limit, however many domains there are.
+// Each gets an equal share of the time left, and so do a domain's MX hosts:
+// servers that never answer can't hold up the pool for longer, nor keep the
+// others from their mail.
+func mxSend(payload []byte, sendTo []string, limit time.Duration) (done []string, err error) {
 	var errs []error
 	delivered, pending := false, false
-	for _, group := range groupByDomain(sendTo) {
-		if stopping() {
+	groups := groupByDomain(sendTo)
+	end := time.Now().Add(limit)
+	for n, group := range groups {
+		if cause := noFurther(end); cause != nil {
 			pending = true
-			errs = append(errs, errStopping)
+			errs = append(errs, cause)
 			break
 		}
+		deadline := share(end, len(groups)-n)
 		mxs, lerr := mxLookup(group[0])
 		if lerr != nil {
 			log.Warnf("MX lookup failed: %s", logBrief(lerr))
@@ -813,23 +855,19 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 		if len(mxs) > maxMXHosts {
 			mxs = mxs[:maxMXHosts]
 		}
-		left := group
+		todo := group
 		var lastErr error
-		start := time.Now()
 		for i, mx := range mxs {
-			if i > 0 && time.Since(start) >= smtpTimeout {
-				break
-			}
-			if stopping() {
+			if cause := noFurther(deadline); cause != nil {
 				if lastErr == nil {
-					lastErr = errStopping
+					lastErr = cause
 				}
 				break
 			}
-			log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(left, ","), mx)
-			d, serr := smtpSend(mx, "25", true, payload, left)
+			log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(todo, ","), mx)
+			d, serr := smtpSendBy(share(deadline, len(mxs)-i), mx, "25", true, payload, todo)
 			done = append(done, d...)
-			left = withoutAddresses(left, d)
+			todo = withoutAddresses(todo, d)
 			if serr == nil {
 				delivered = true
 				lastErr = nil
@@ -841,7 +879,7 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 			if errors.As(serr, &pe) && !errors.Is(pe.causes, errPermanent) {
 				delivered = true
 			}
-			if errors.Is(serr, errPermanent) || len(left) == 0 {
+			if errors.Is(serr, errPermanent) || len(todo) == 0 {
 				break
 			}
 		}
@@ -958,12 +996,15 @@ func isLoopbackHost(host string) bool {
 // servers.  It is nil (use the system pool) except in tests.
 var smtpRootCAs *x509.CertPool
 
-// SMTP timeouts.  smtpTimeout bounds the whole SMTP exchange, from the
-// greeting to QUIT, so a slow or tarpitting server cannot stall the outbound
-// pool for longer than that.  They are variables so tests can shorten them.
+// SMTP timeouts.  smtpTimeout bounds the delivery of a message to its
+// recipients' servers (or to the relay), so slow or tarpitting ones cannot
+// stall the outbound pool for longer than that.  With direct MX, where
+// anyone can name such servers, the first attempt has only firstTimeout.
+// They are variables so tests can shorten them.
 var (
 	smtpDialTimeout = 30 * time.Second
 	smtpTimeout     = 5 * time.Minute
+	firstTimeout    = time.Minute
 )
 
 // smtpDial opens the TCP connection to an SMTP server.  Tests replace it.
@@ -1018,6 +1059,11 @@ func (c *limitConn) Read(p []byte) (int, error) {
 // TLS, login, MAIL FROM) or a 5xx relay refusal such as "relaying denied"
 // leaves every recipient to do that wasn't refused for good before it.
 func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string) (done []string, err error) {
+	return smtpSendBy(time.Now().Add(smtpTimeout), relay, port, directMX, payload, sendTo)
+}
+
+// smtpSendBy is smtpSend with a session that ends at deadline at the latest.
+func smtpSendBy(deadline time.Time, relay, port string, directMX bool, payload []byte, sendTo []string) (done []string, err error) {
 	serverAddr := net.JoinHostPort(relay, port)
 
 	var conn net.Conn
@@ -1039,7 +1085,7 @@ func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string
 	defer conn.Close()
 	// The deadline also applies through the TLS layer after STARTTLS, as
 	// that wraps this connection.
-	if err = conn.SetDeadline(time.Now().Add(smtpTimeout)); err != nil {
+	if err = conn.SetDeadline(deadline); err != nil {
 		return
 	}
 	conn = &limitConn{Conn: conn, r: io.LimitReader(conn, maxSMTPReplies)}
@@ -1151,7 +1197,13 @@ func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string
 	}
 
 	done = refused
-	err = smtpData(client, payload)
+	err = smtpData(client, payload, func() {
+		// A server that has the message, but is cut off before its reply,
+		// gets it again later: leave it some time however late it is.
+		if least := time.Now().Add(min(firstTimeout, smtpTimeout)); deadline.Before(least) {
+			conn.SetDeadline(least)
+		}
+	})
 	switch {
 	case err == nil:
 		done = append(done, accepted...)
@@ -1177,12 +1229,14 @@ func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string
 	return done, err
 }
 
-// smtpData sends the message after the recipients have been accepted.
-func smtpData(client *smtp.Client, payload []byte) error {
+// smtpData sends the message after the recipients have been accepted.  It
+// calls ready when the server is ready for it.
+func smtpData(client *smtp.Client, payload []byte, ready func()) error {
 	w, err := client.Data()
 	if err != nil {
 		return err
 	}
+	ready()
 	if _, err = w.Write(payload); err != nil {
 		return err
 	}

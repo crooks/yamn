@@ -185,10 +185,17 @@ func dueRetries() (due []string) {
 	return
 }
 
-// poolWorkers is how many pool files are sent at the same time.  A mail
-// server that is slow or never answers holds up one worker for up to
-// smtpTimeout, while the others carry on.
-const poolWorkers = 4
+// poolWorkers returns how many pool files are sent at the same time.  Mail
+// servers that are slow or never answer hold up one of them each, for a
+// minute or two at the first attempt and up to smtpTimeout later, while the
+// others carry on.  There are more for direct MX delivery, whose servers the
+// senders choose, than for the one relay.
+func poolWorkers() int {
+	if cfg.Mail.Outfile || strings.TrimSpace(cfg.Mail.Pipe) != "" || usesSMTPRelay() {
+		return 4
+	}
+	return 20
+}
 
 // sendPoolFiles sends the given pool files, poolWorkers at a time, and
 // returns when all are done.  After limit, unless that's 0, it starts no
@@ -196,7 +203,7 @@ const poolWorkers = 4
 // messages.
 func sendPoolFiles(filenames []string, limit time.Duration) {
 	start := time.Now()
-	sem := make(chan struct{}, poolWorkers)
+	sem := make(chan struct{}, poolWorkers())
 	var wg sync.WaitGroup
 	for _, filename := range filenames {
 		select {

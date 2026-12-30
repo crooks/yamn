@@ -239,7 +239,7 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		allBusy := make(chan struct{})
 		var active atomic.Int32
 		smtpDial = func(network, address string) (net.Conn, error) {
-			if active.Add(1) == poolWorkers {
+			if active.Add(1) == int32(poolWorkers()) {
 				close(allBusy)
 			}
 			<-release
@@ -247,7 +247,7 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		}
 
 		var names []string
-		for i := 0; i < poolWorkers+2; i++ {
+		for i := 0; i < poolWorkers()+2; i++ {
 			f := writePoolMessage(t, "To: a@example.invalid\n")
 			names = append(names, filepath.Base(f))
 		}
@@ -264,8 +264,8 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		server.mu.Lock()
 		sentCount := len(server.sessions)
 		server.mu.Unlock()
-		if sentCount != poolWorkers {
-			t.Errorf("sent %d files, want %d (no further pool files after stop)", sentCount, poolWorkers)
+		if sentCount != poolWorkers() {
+			t.Errorf("sent %d files, want %d (no further pool files after stop)", sentCount, poolWorkers())
 		}
 		if rem := poolFiles(t, cfg.Files.Pooldir, "m"); len(rem) != 2 {
 			t.Errorf("remaining pool files = %d, want 2", len(rem))

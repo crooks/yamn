@@ -145,8 +145,8 @@ func TestParseInternalHeader(t *testing.T) {
 // TestMXBackupFallback checks direct MX failover across multiple MX records:
 // unreachable primary falls back to secondary; a 4xx for one of two
 // recipients sends only that recipient to the secondary; a 5xx stops at the
-// primary; at most 3 hosts are tried per attempt, and none after a silent
-// one has used up smtpTimeout.
+// primary; a silent primary leaves time for the secondary; at most 3 hosts
+// are tried per attempt.
 func TestMXBackupFallback(t *testing.T) {
 	setup := func(t *testing.T, hosts []string, servers map[string]*fakeSMTP) *[]string {
 		t.Helper()
@@ -222,7 +222,7 @@ func TestMXBackupFallback(t *testing.T) {
 		mx2.rcptReply = map[string]string{"b@example.invalid": "550 5.1.1 no such user"}
 		setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
 			map[string]*fakeSMTP{"mx1.example.invalid:25": mx1, "mx2.example.invalid:25": mx2})
-		done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@example.invalid", "b@example.invalid"})
+		done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@example.invalid", "b@example.invalid"}, smtpTimeout)
 		if err != nil || len(done) != 2 {
 			t.Errorf("one delivered, one refused: done %q, %v; want both done and no error", done, err)
 		}
@@ -234,7 +234,7 @@ func TestMXBackupFallback(t *testing.T) {
 		mx2 := newFakeSMTP(t, nil, false, "")
 		setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
 			map[string]*fakeSMTP{"mx1.example.invalid:25": mx1, "mx2.example.invalid:25": mx2})
-		done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@example.invalid", "b@example.invalid"})
+		done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@example.invalid", "b@example.invalid"}, smtpTimeout)
 		if err != nil || len(done) != 2 {
 			t.Errorf("one refused, one delivered: done %q, %v; want both done and no error", done, err)
 		}
@@ -261,24 +261,26 @@ func TestMXBackupFallback(t *testing.T) {
 		}
 	})
 
-	t.Run("silent first ends the attempt", func(t *testing.T) {
+	t.Run("silent first leaves time for the second", func(t *testing.T) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer ln.Close() // never accepts, so it never answers
 		oldTimeout := smtpTimeout
-		smtpTimeout = 200 * time.Millisecond
+		smtpTimeout = 2 * time.Second
 		defer func() { smtpTimeout = oldTimeout }()
-		dialed := setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
-			map[string]*fakeSMTP{"mx1.example.invalid:25": {ln: ln}})
+		mx2 := newFakeSMTP(t, nil, false, "")
+		setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx1.example.invalid:25": {ln: ln}, "mx2.example.invalid:25": mx2})
 		file := writePoolMessage(t, "To: a@example.invalid\n")
+		start := time.Now()
 		emailPoolFile(filepath.Base(file))
-		if _, err := os.Stat(file); err != nil {
-			t.Error("pool file dropped after a timeout")
+		if _, _, delivered := mx2.result(); !delivered {
+			t.Error("the second host didn't get the message")
 		}
-		if want := []string{"mx1.example.invalid:25"}; !slices.Equal(*dialed, want) {
-			t.Errorf("dialed %q, want only the silent %q", *dialed, want)
+		if elapsed := time.Since(start); elapsed > smtpTimeout {
+			t.Errorf("the attempt took %s, over %s", elapsed.Round(time.Millisecond), smtpTimeout)
 		}
 	})
 
