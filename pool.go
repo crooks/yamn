@@ -23,7 +23,8 @@ import (
 )
 
 // serverPoolOutboundSend is intended to be run concurrently with the server
-// daemon.  It sends messages from the pool at timed intervals.
+// daemon.  It sends messages from the pool at timed intervals until the
+// daemon stops.
 func serverPoolOutboundSend() {
 	if cfg.Pool.Loop < 120 {
 		log.Warnf(
@@ -34,9 +35,11 @@ func serverPoolOutboundSend() {
 		cfg.Pool.Loop = 120
 	}
 	sleepFor := time.Duration(cfg.Pool.Loop) * time.Second
-	for {
+	for !stopping() {
 		sendPoolBatch()
-		time.Sleep(sleepFor)
+		if waitFor(sleepFor, daemonCtx().Done()) {
+			return
+		}
 	}
 }
 
@@ -82,9 +85,22 @@ const poolWorkers = 4
 // replies, the others outbound messages.
 func sendPoolFiles(filenames []string) {
 	sem := make(chan struct{}, poolWorkers)
+	stop := daemonCtx().Done()
 	var wg sync.WaitGroup
 	for _, filename := range filenames {
-		sem <- struct{}{}
+		if stopping() {
+			break
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-stop:
+			wg.Wait()
+			return
+		}
+		if stopping() {
+			<-sem
+			break
+		}
 		wg.Add(1)
 		go func() {
 			defer func() {
@@ -296,6 +312,9 @@ func readMaildirEntry(dir maildir.Dir, key string) (head mail.Header, msg []byte
 
 // processMail reads the Remailer's Maildir and processes the content
 func processMail(secret *keymgr.Secring) (err error) {
+	if stopping() {
+		return nil
+	}
 	dir := maildir.Dir(cfg.Files.Maildir)
 	// Move new mail to cur, then read everything in cur.  If Unseen fails
 	// part way, the messages it already moved are still in cur; they'd
@@ -318,9 +337,12 @@ func processMail(secret *keymgr.Secring) (err error) {
 		newMsgs,
 		cfg.Files.Maildir,
 	)
-	// Increment inbound Email counter
-	stats.inMail.Add(int64(newMsgs))
 	for _, key := range keys {
+		if stopping() {
+			break
+		}
+		// Increment inbound Email counter
+		stats.inMail.Add(1)
 		head, msg, rejectReason, rerr := readMaildirEntry(dir, key)
 		if rejectReason != "" {
 			if rejectReason == "not a yamn message" {
@@ -455,6 +477,9 @@ func logDecodeError(err error, logf func(...interface{})) {
 
 // processInpool is similar to processMail but reads the Inbound Pool
 func processInpool(prefix string, secret *keymgr.Secring) {
+	if stopping() {
+		return
+	}
 	poolFiles, err := readDir(cfg.Files.Pooldir, prefix)
 	if err != nil {
 		log.Warnf("Unable to access inbound pool: %s", err)
@@ -463,6 +488,9 @@ func processInpool(prefix string, secret *keymgr.Secring) {
 	poolSize := len(poolFiles)
 	processed := 0
 	for _, f := range poolFiles {
+		if stopping() {
+			break
+		}
 		filename := path.Join(cfg.Files.Pooldir, f)
 		msg := make([]byte, messageBytes)
 		msg, err = os.ReadFile(filename)

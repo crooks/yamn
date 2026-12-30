@@ -154,6 +154,9 @@ func main() {
 		if err != nil {
 			panic(err)
 		}
+		if cfg.Remailer.Daemon || flag.Daemon {
+			return
+		}
 	} else if flag.Dummy {
 		injectDummy()
 	} else if flag.Refresh {

@@ -272,6 +272,21 @@ or with
 in its systemd unit.  A remailer that ran as root before needs its files
 handed over first, e.g.
 .BR "chown -R yamn: /var/lib/yamn" .
+.PP
+A remailer running as a daemon
+.RB ( -D
+or
+.BR remailer.daemon )
+stops cleanly on
+.B SIGTERM
+or
+.BR SIGINT :
+it finishes the incoming packet it is working on and starts no other, starts
+no other pool file, domain or MX host, waits up to 15 seconds for active
+deliveries to finish, closes its databases and exits with 0.  Unsent mail
+stays in the pool, with recipients already delivered to noted.  A second
+signal stops it immediately.  Single runs and the client keep the default
+signal handling.
 .SH CONFIGURATION
 yamn reads a YAML configuration file.  It uses the first one it finds of:
 .IP 1. 4

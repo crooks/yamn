@@ -793,6 +793,11 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 	var errs []error
 	delivered, pending := false, false
 	for _, group := range groupByDomain(sendTo) {
+		if stopping() {
+			pending = true
+			errs = append(errs, errStopping)
+			break
+		}
 		mxs, lerr := mxLookup(group[0])
 		if lerr != nil {
 			log.Warnf("MX lookup failed: %s", logBrief(lerr))
@@ -813,6 +818,12 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 		start := time.Now()
 		for i, mx := range mxs {
 			if i > 0 && time.Since(start) >= smtpTimeout {
+				break
+			}
+			if stopping() {
+				if lastErr == nil {
+					lastErr = errStopping
+				}
 				break
 			}
 			log.Tracef("Doing direct relay for %s to %s:25.", strings.Join(left, ","), mx)
