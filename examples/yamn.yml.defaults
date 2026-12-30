@@ -269,8 +269,8 @@ pool:
     # and min_send. A permanent (5xx) rejection by the recipient's own mail
     # server deletes the message at once; recipients rejected with 5xx are
     # skipped and the others still get it. Through smtp_relay, only an address
-    # error (5.1.x) counts as permanent; other 5xx replies there (e.g. relaying
-    # denied) are retried.
+    # error (5.1.x) counts as permanent, but not one about the sender's address
+    # (5.1.7, 5.1.8); other 5xx replies there (e.g. relaying denied) are retried.
     # Expired messages are also removed while the pool is too small to send.
     # At most 1 GB of messages (100000) wait for another try; over that, those
     # with the most failed tries are deleted.

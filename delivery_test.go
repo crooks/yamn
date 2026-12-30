@@ -23,8 +23,9 @@ func setupDeliveryTest(t *testing.T) *fakeSMTP {
 }
 
 // TestDeliveryFailures checks which SMTP failures keep a pool file for the
-// next run: only temporary ones (4xx, network).  A 5xx is permanent and the
-// file is deleted, and a recipient rejected with 5xx doesn't stop delivery
+// next run: temporary ones (4xx, network), and those that a relay gives for
+// other reasons than the recipient.  Another 5xx is permanent and the file is
+// deleted, and a recipient rejected with 5xx doesn't stop delivery
 // to the others.
 func TestDeliveryFailures(t *testing.T) {
 	tests := []struct {
@@ -58,6 +59,12 @@ func TestDeliveryFailures(t *testing.T) {
 		// (relaying denied, missing login): keep the mail.
 		{name: "relaying denied by relay", to: "a@example.invalid",
 			rcptReply: map[string]string{"a@example.invalid": "554 5.7.1 relaying denied"},
+			wantKept:  true},
+		{name: "sender refused by relay", to: "a@example.invalid",
+			rcptReply: map[string]string{"a@example.invalid": "550 5.1.8 sender address rejected: domain not found"},
+			wantKept:  true},
+		{name: "sender refused by relay in two lines", to: "a@example.invalid",
+			rcptReply: map[string]string{"a@example.invalid": "550-5.1.7\r\n550 5.1.7 bad sender address"},
 			wantKept:  true},
 		{name: "message refused by relay policy", to: "a@example.invalid", dataReply: "554 5.7.1 spam", wantKept: true},
 		{name: "message deferred", to: "a@example.invalid", dataReply: "452 4.3.1 out of space", wantKept: true},

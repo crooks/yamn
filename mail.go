@@ -448,7 +448,8 @@ func isPermanentSMTP(err error) bool {
 // permanentFor reports whether a 5xx reply means the message can never be
 // delivered.  From the recipient's own mail server (direct MX) it does.
 // From the configured relay, only an address error (enhanced status 5.1.x,
-// e.g. "5.1.1 no such user") does.  Other 5xx replies from the relay, such
+// e.g. "5.1.1 no such user") does, unless it's about the sender (5.1.7 and
+// 5.1.8), which is the same for all mails.  Other 5xx replies from the relay, such
 // as "5.7.1 relaying denied" or a missing login, usually mean the relay or
 // yamn is misconfigured; dropping the mail would hide that, so it's kept
 // and retried like before.
@@ -463,7 +464,9 @@ func permanentFor(err error, directMX bool) bool {
 	if !errors.As(err, &tpErr) {
 		return false
 	}
-	return strings.HasPrefix(strings.TrimSpace(tpErr.Msg), "5.1.")
+	// The code can end with its line, and some replies have no text.
+	words := append(strings.Fields(tpErr.Msg), "")
+	return strings.HasPrefix(words[0], "5.1.") && words[0] != "5.1.7" && words[0] != "5.1.8"
 }
 
 // isNotFound reports whether err is a DNS lookup that found no records
