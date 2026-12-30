@@ -85,6 +85,10 @@ func MergePingers(pingers []PingerFiles, quorum, staleHours int, useExpired bool
 	if keys == nil {
 		return
 	}
+	if len(keys) > maxKeys {
+		res.warn("the pingers' keyrings have more than %d keys together; keeping the current one", maxKeys)
+		return
+	}
 	res.Pubring = writePubring(keys)
 	if len(stats) > 0 {
 		res.Stats = writeStats(keys, stats, res.Quorum, now, &res)

@@ -310,6 +310,7 @@ func (p *Pubring) ImportStats() (err error) {
 func readStats(r io.Reader, name string, warn warnFunc) (generated time.Time, rows []statsRow, err error) {
 	scanner, skipped := lineScanner(r)
 	defer warnSkipped(warn, name, skipped)
+	warn = atMost(warn)
 	parsePhase := 0
 	/* Stat phases are:
 	0 Want Generated timestamp
@@ -352,6 +353,10 @@ func readStats(r io.Reader, name string, warn warnFunc) (generated time.Time, ro
 			row, ok := parseStatsRow(elements, warn)
 			if !ok {
 				continue
+			}
+			if len(rows) == maxKeys {
+				err = fmt.Errorf("more than %d remailers in the stats", maxKeys)
+				return
 			}
 			rows = append(rows, row)
 		}
@@ -418,21 +423,18 @@ func parseStatsRow(elements []string, warn warnFunc) (row statsRow, ok bool) {
 	return row, true
 }
 
+// Headers returns the header lines of the keys in a pubring.mix file, also
+// of expired ones.
 func Headers(filename string) (headers []string, err error) {
-	var f *os.File
-	f, err = os.Open(filename)
+	f, err := os.Open(filename)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	scanner, _ := lineScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if len(strings.Split(line, " ")) == 7 {
-			headers = append(headers, line)
-		}
+	rems, err := readPubring(f, time.Now(), true, func(string, ...any) {})
+	for _, r := range rems {
+		headers = append(headers, r.header())
 	}
-	err = scanner.Err()
 	return
 }
 
@@ -516,7 +518,9 @@ func (p *Pubring) ImportPubring() (err error) {
 func readPubring(r io.Reader, now time.Time, useExpired bool, warn warnFunc) (rems []Remailer, err error) {
 	scanner, skipped := lineScanner(r)
 	defer warnSkipped(warn, "keyring", skipped)
+	warn = atMost(warn)
 	var rem *Remailer
+	keys := 0 // also expired ones: a file must be readable for all uses
 	key_phase := 0
 	/* Key phases are:
 	0	Expecting header line
@@ -543,6 +547,13 @@ func readPubring(r io.Reader, now time.Time, useExpired bool, warn warnFunc) (re
 			if !ValidAddress(elements[1]) {
 				warn("%s: Invalid remailer address %q. Ignoring key.", elements[0], elements[1])
 				continue
+			}
+			if !validField(elements[3]) || !validField(elements[4]) {
+				warn("%s: Invalid version or capabilities. Ignoring key.", elements[0])
+				continue
+			}
+			if keys++; keys > maxKeys {
+				return nil, fmt.Errorf("more than %d keys in the keyring", maxKeys)
 			}
 			from, err := time.Parse(date_format, elements[5])
 			if err != nil {

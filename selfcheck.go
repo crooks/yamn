@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,7 @@ func dailyDue(now time.Time, msg string) bool {
 	if last, ok := dailyLogged[msg]; ok && now.Sub(last) < 24*time.Hour {
 		return false
 	}
+	maps.DeleteFunc(dailyLogged, func(_ string, last time.Time) bool { return now.Sub(last) >= 24*time.Hour })
 	dailyLogged[msg] = now
 	return true
 }

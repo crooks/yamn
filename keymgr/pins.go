@@ -430,8 +430,13 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now time.Time, seen sigh
 		}
 		switch {
 		case pin == nil && owner == nil && !refused:
-			s.Pins[addr] = newPin(r, now)
-			note(false, "%s (%s): first seen, key %s pinned", r.name, addr, keyid)
+			if len(s.Pins) < maxPins {
+				s.Pins[addr] = newPin(r, now)
+				note(false, "%s (%s): first seen, key %s pinned", r.name, addr, keyid)
+			} else {
+				note(true, "%d remailers are pinned already, new ones aren't: a pinger seems to make them up. "+
+					"To start again, check the pinger and delete %s", maxPins, s.file)
+			}
 			use = append(use, r)
 			continue
 		case pin != nil && pin.Name == r.name && owner == nil:
@@ -487,7 +492,9 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now time.Time, seen sigh
 			}
 		} else {
 			h.Since, h.LastSighting, h.Sightings = now, now, 1
-			s.Held[h.id()] = h
+			if len(s.Held) < maxPins { // else held, but not remembered
+				s.Held[h.id()] = h
+			}
 		}
 		h.LastSeen = now
 

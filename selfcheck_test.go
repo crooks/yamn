@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,5 +115,21 @@ func TestCheckPublishedKeysOncePerDay(t *testing.T) {
 	checkPublishedKeys(s, now.Add(25*time.Hour))
 	if n := count(); n != 2 {
 		t.Errorf("logged %d times after a day, want 2", n)
+	}
+}
+
+// TestDailyLoggedPruned checks that the notes about what was logged today
+// don't pile up: a pinger can cause new ones every hour.
+func TestDailyLoggedPruned(t *testing.T) {
+	old := dailyLogged
+	dailyLogged = make(map[string]time.Time)
+	t.Cleanup(func() { dailyLogged = old })
+	now := time.Now()
+	for i := range 10 {
+		dailyDue(now, fmt.Sprint(i))
+	}
+	dailyDue(now.Add(25*time.Hour), "a day later")
+	if n := len(dailyLogged); n != 1 {
+		t.Errorf("%d messages kept, want 1", n)
 	}
 }
