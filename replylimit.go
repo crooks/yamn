@@ -20,7 +20,7 @@ import (
 // at most maxPerMailbox per mailbox and maxReplies in all.  The
 // From address of a request can be forged, so without a limit anyone could
 // make a remailer mail its key or help text to a third party any number of
-// times.
+// times.  Forged requests can also use the limits up: see open.
 //
 // Addresses are not stored: only the first 8 bytes of an HMAC-SHA256 of each
 // address, keyed with a random secret generated at startup.  That's about 8
@@ -50,9 +50,12 @@ var replyLimitMagic = []byte("YRL1")
 // forged From of victim+1, victim+2 ... reaches one inbox.  A go-echolot
 // pinger asks one remailer at most 14 times a day, each time from a new
 // +tag.  Each reply stores two hashes (address and mailbox slot).
+// firstReplies and firstPerMailbox of them are free from the start of the day.
 const (
 	maxReplies        = 2048
+	firstReplies      = 64
 	maxPerMailbox     = 32
+	firstPerMailbox   = 8
 	maxReplyHashes    = 2 * maxReplies
 	maxReplyLimitFile = 4 + 32 + 8 + 8*maxReplyHashes
 )
@@ -135,8 +138,25 @@ func (l *replyLimiter) rollover() {
 	}
 }
 
+// open returns how many of the day's n replies to a mailbox, or to all with "",
+// can have been given by now: first of them from the start, the others one by
+// one over the day, each at a moment that can't be known outside.  If all were
+// free at midnight, a few forged requests would use them up every day, and a
+// pinger would never get the remailer's next key.  The caller holds l.mu.
+func (l *replyLimiter) open(mailbox string, first, n int) int {
+	const day = 24 * 60 * 60
+	step := day / (n - first)
+	now := int(l.now().UTC().Unix() % day)
+	free := first + now/step
+	at := l.hash(fmt.Sprintf("\x01%s\x00%d\x00%d", mailbox, l.day, free)) % uint64(step)
+	if now%step >= int(at) {
+		free++
+	}
+	return min(free, n)
+}
+
 // mailboxSlot returns the hash of the first of addr's mailbox slots not used
-// today, and false when all maxPerMailbox are.  The mailbox is the address
+// today, and false when all that are open by now are.  The mailbox is the address
 // with the +tag of its local part removed and any .onion subdomain folded to
 // its base .onion host; the NUL bytes keep slot strings apart from addresses
 // (validRecipient refuses NUL).  The caller holds l.mu.
@@ -149,8 +169,9 @@ func (l *replyLimiter) mailboxSlot(addr string) (uint64, bool) {
 	if base, ok := onionBase(domain); ok {
 		domain = base
 	}
-	for i := 0; i < maxPerMailbox; i++ {
-		h := l.hash(fmt.Sprintf("\x00%s@%s\x00%d", local, domain, i))
+	mailbox := local + "@" + domain
+	for i := range l.open(mailbox, firstPerMailbox, maxPerMailbox) {
+		h := l.hash(fmt.Sprintf("\x00%s\x00%d", mailbox, i))
 		if _, used := l.sent[h]; !used {
 			return h, true
 		}
@@ -158,13 +179,13 @@ func (l *replyLimiter) mailboxSlot(addr string) (uint64, bool) {
 	return 0, false
 }
 
-// allowed reports whether addr hasn't had a reply yet today, its mailbox
-// has had fewer than maxPerMailbox and the day fewer than maxReplies.
+// allowed reports whether addr hasn't had a reply yet today, and its mailbox
+// and all together have had fewer than are open by now.
 func (l *replyLimiter) allowed(addr string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.rollover()
-	if len(l.sent)+2 > maxReplyHashes {
+	if len(l.sent)+2 > 2*l.open("", firstReplies, maxReplies) {
 		return false
 	}
 	if _, done := l.sent[l.hash(addr)]; done {

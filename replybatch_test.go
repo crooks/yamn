@@ -22,15 +22,15 @@ func TestPoolBatchRepliesCapped(t *testing.T) {
 		return c, nil
 	}
 	t.Cleanup(func() { smtpDial = oldDial })
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 11; i++ {
 		if err := writeReplyToPool([]byte("To: victim@tarpit.example\n\nHelp\n")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	sendPoolBatch()
 	left, _ := readDir(cfg.Files.Pooldir, "r")
-	if n := dials.Load(); n != 2 || len(left) != 3 {
-		t.Errorf("one batch made %d connections and left %d replies, want 2 and 3", n, len(left))
+	if n := dials.Load(); n != 8 || len(left) != 3 {
+		t.Errorf("one batch made %d connections and left %d replies, want 8 and 3", n, len(left))
 	}
 }
 

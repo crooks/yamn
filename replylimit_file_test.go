@@ -89,6 +89,7 @@ func TestReplyLimitDamagedFile(t *testing.T) {
 func TestReplyLimitFull(t *testing.T) {
 	file := filepath.Join(t.TempDir(), ".replylimit")
 	l := newReplyLimiter()
+	l.now = endOfDay
 	if err := l.load(file); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +111,7 @@ func TestReplyLimitFull(t *testing.T) {
 		t.Fatalf("file %v, err %v; want at most %d bytes and 32 KiB of hashes", fi, err, maxReplyLimitFile)
 	}
 	l2 := newReplyLimiter()
+	l2.now = endOfDay
 	if err := l2.load(file); err != nil || len(l2.sent) != maxReplyHashes {
 		t.Errorf("reload: err %v, %d hashes, want %d", err, len(l2.sent), maxReplyHashes)
 	}

@@ -121,6 +121,8 @@ replies per address is kept in the file
 in the pool directory, so it also holds across runs.
 A remailer sends at most 2048 such replies per UTC day in all, and at most
 32 to one mailbox (the address without its +tag).
+The first 64 and 8 are free at once, the others one by one over the day, so a
+few forged requests can't keep a pinger from getting the remailer's key.
 .TP
 .B "--meminfo"
 In server mode, log the process's memory use when it starts and with the

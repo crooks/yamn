@@ -103,9 +103,9 @@ func sendUnmixed() {
 }
 
 // maxRepliesPerBatch is how many remailer-* replies are sent at a time.
-// Below poolWorkers, so they run side by side and take one smtpTimeout at
-// most; the rest wait for the next time.
-const maxRepliesPerBatch = 2
+// They run side by side and take one smtpTimeout at most; the rest wait for
+// the next time.  At this rate those of a whole day (maxReplies) get through.
+const maxRepliesPerBatch = 8
 
 // A message whose delivery fails for now leaves the mix: its file is renamed
 // from "m<random>" to "d<failures>-<random>".  It's no cover for the others,
