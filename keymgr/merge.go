@@ -72,8 +72,7 @@ type pingerStats struct {
 // A remailer's stats must come from at least as many pingers as its key:
 // those whose mlist2.txt is no more than staleHours old, and older ones if
 // that's too few.  Stats dated in the future aren't used.  Each remailer
-// gets the median latency and uptime, and the merged file carries the
-// oldest Generated time used.
+// gets the median latency and uptime.
 //
 // Keys are checked for validity at now; useExpired keeps expired ones, as
 // for ImportPubring.
@@ -127,7 +126,7 @@ func mergeStatsSources(pingers []PingerFiles, staleHours int, now time.Time, res
 		}
 		all = append(all, ps)
 	}
-	// Newest first, so options come from the freshest pinger.
+	// Newest first: writeStats takes older ones only as far as needed.
 	slices.SortStableFunc(all, func(a, b pingerStats) int {
 		return b.generated.Compare(a.generated)
 	})
@@ -355,23 +354,24 @@ func writePubring(keys []Remailer) []byte {
 // writeStats formats the merged stats of keys as an mlist2.txt file.
 // stats must be sorted newest first.
 //
-// A remailer gets stats only from at least quorum pingers, so fewer can't
-// decide them.  All fresh pingers are used; if they're not enough, older
-// ones fill up to the quorum, newest first.
+// A remailer gets stats only from at least quorum pingers.  All fresh ones
+// are used; if they're fewer than 2*quorum-1, older ones fill up to that,
+// newest first: then fewer than quorum of them can't move the median beyond
+// the values of the others.
+//
+// The Options column is left empty.  yamn doesn't read it, and copied from
+// one pinger it could make a line too long for the reader.
 func writeStats(keys []Remailer, stats []pingerStats, quorum int, now time.Time, res *MergeResult) []byte {
 	var rows []statsRow
-	used := make(map[string]bool) // pingers whose stats were used
+	used := make(map[string]bool)   // pingers whose stats were used
+	needed := make(map[string]bool) // those needed for a quorum
 	for _, k := range keys {
 		var lat, up []int
 		var from []string
-		options := ""
 		for _, ps := range stats {
 			row, ok := ps.rows[k.name]
-			if !ok || (!ps.fresh && len(lat) >= quorum) {
+			if !ok || (!ps.fresh && len(lat) >= 2*quorum-1) {
 				continue
-			}
-			if len(lat) == 0 {
-				options = row.options
 			}
 			lat = append(lat, row.latent)
 			up = append(up, row.uptime)
@@ -381,14 +381,14 @@ func writeStats(keys []Remailer, stats []pingerStats, quorum int, now time.Time,
 			res.note("%s: stats from %d pingers, %d needed; not used", k.name, len(lat), quorum)
 			continue
 		}
-		for _, p := range from {
+		for i, p := range from {
 			used[p] = true
+			needed[p] = needed[p] || i < quorum
 		}
 		rows = append(rows, statsRow{
-			name:    k.name,
-			latent:  median(lat, true),
-			uptime:  median(up, false),
-			options: options,
+			name:   k.name,
+			latent: median(lat, true),
+			uptime: median(up, false),
 		})
 	}
 	var usedStats []pingerStats
@@ -402,7 +402,7 @@ func writeStats(keys []Remailer, stats []pingerStats, quorum int, now time.Time,
 			res.note("%s: stats are %s old, not used", ps.name, age)
 			continue
 		case !ps.fresh:
-			res.note("%s: stats are %s old, used where fresher ones are missing", ps.name, age)
+			res.note("%s: stats are %s old, used where fewer than %d fresher ones exist", ps.name, age, 2*quorum-1)
 		}
 		usedStats = append(usedStats, ps)
 	}
@@ -418,10 +418,11 @@ func writeStats(keys []Remailer, stats []pingerStats, quorum int, now time.Time,
 		}
 		return strings.Compare(a.name, b.name)
 	})
-	// The merged stats are only as fresh as the oldest source used.
+	// The merged stats are only as fresh as the oldest source needed for a
+	// quorum; one that only guards the median doesn't make them stale.
 	generated := stats[0].generated
 	for _, ps := range stats {
-		if ps.generated.Before(generated) {
+		if needed[ps.name] && ps.generated.Before(generated) {
 			generated = ps.generated
 		}
 	}
@@ -436,9 +437,8 @@ func writeStats(keys []Remailer, stats []pingerStats, quorum int, now time.Time,
 		if h := r.latent / 60; h > 0 {
 			latency = fmt.Sprintf("%2d:%02d", h, r.latent%60)
 		}
-		line := fmt.Sprintf("%-12s %-12s %6s   %-12s  %5.1f%%  %s",
-			r.name, unknownHist, latency, unknownHist, float64(r.uptime)/10, r.options)
-		fmt.Fprintln(&b, strings.TrimRight(line, " "))
+		fmt.Fprintf(&b, "%-12s %-12s %6s   %-12s  %5.1f%%\n",
+			r.name, unknownHist, latency, unknownHist, float64(r.uptime)/10)
 	}
 	// An empty line ends the table.
 	fmt.Fprintln(&b)

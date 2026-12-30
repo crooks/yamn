@@ -515,12 +515,14 @@ A remailer's statistics are the median of the pingers whose
 .I mlist2.txt
 is at most
 .B stats.stale_hours
-old.  They must come from as many pingers as a key; if fewer fresh ones list
-the remailer, older ones fill in, newest first, and without enough of them the
+old.  They must come from as many pingers as a key.  If fewer than
+2\(mu\fBkey_quorum\fR\-1 fresh ones list the remailer (3 by default), older ones
+fill in, newest first: then a wrong pinger can't move the median beyond the
+values of the others.  With only two pingers it can.  Without enough of them the
 remailer gets no statistics (so it isn't chosen at random, unless a remailer
 finds no other and drops its limits for a dummy or a random hop).  Statistics dated
 more than an hour in the future aren't used.  The merged file carries the
-oldest Generated time used.
+oldest Generated time of the pingers needed for the quorum.
 If every pinger's statistics are older than that, yamn warns.
 .PP
 Disagreements between pingers are logged (loglevel info), problems with a

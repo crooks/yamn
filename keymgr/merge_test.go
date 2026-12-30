@@ -299,7 +299,7 @@ func TestMergeStats(t *testing.T) {
 		PingerFiles{Name: "a", Pubring: ring, Stats: testStats(1*time.Hour, "alpha 10 100.0", "beta 70 99.0")},
 		PingerFiles{Name: "b", Pubring: ring, Stats: testStats(2*time.Hour, "alpha 20 98.0", "beta 80 97.0", "gamma 75 90.0")},
 		PingerFiles{Name: "c", Pubring: ring, Stats: testStats(3*time.Hour, "alpha 40 99.5")},
-		// Stale stats aren't needed: enough fresh ones.
+		// Stale stats: a third opinion on beta, not needed for alpha.
 		PingerFiles{Name: "d", Pubring: ring, Stats: testStats(30*time.Hour, "alpha 600 10.0", "beta 600 10.0")},
 	)
 	if res.Stats == nil {
@@ -324,7 +324,7 @@ func TestMergeStats(t *testing.T) {
 		latent, uptime int
 	}{
 		{"alpha@example.org", 20, 995}, // median of 3
-		{"beta@example.org", 75, 980},  // 2 values: the mean, rounded to the worse
+		{"beta@example.org", 80, 970},  // median of 2 fresh values and a stale one
 		{"gamma@example.org", 0, 0},    // only one pinger has stats: none
 	} {
 		r := p.pub[c.addr]
@@ -332,20 +332,20 @@ func TestMergeStats(t *testing.T) {
 			t.Errorf("%s: latency %d uptime %d, want %d %d", c.addr, r.latent, r.uptime, c.latent, c.uptime)
 		}
 	}
-	// The oldest source used sets the Generated time.
-	if wantGen := mergeNow.Add(-3 * time.Hour); !p.statsGenerated.Equal(wantGen) {
+	// The oldest source needed for a quorum sets the Generated time.
+	if wantGen := mergeNow.Add(-2 * time.Hour); !p.statsGenerated.Equal(wantGen) {
 		t.Errorf("Generated %s, want %s", p.statsGenerated, wantGen)
 	}
 	notes := strings.Join(res.Notes, "\n")
-	if !strings.Contains(notes, "d: stats are 30h0m0s old, not used") {
+	if !strings.Contains(notes, "d: stats are 30h0m0s old, used where fewer than 3 fresher ones exist") {
 		t.Errorf("stale stats not reported: %v", res.Notes)
 	}
 	if !strings.Contains(notes, "gamma: stats from 1 pingers, 2 needed; not used") {
 		t.Errorf("gamma's missing quorum not reported: %v", res.Notes)
 	}
 	// Latencies over an hour use the hh:mm form.
-	if !bytes.Contains(res.Stats, []byte(" 1:15   ")) {
-		t.Errorf("beta's latency not formatted as 1:15:\n%s", res.Stats)
+	if !bytes.Contains(res.Stats, []byte(" 1:20   ")) {
+		t.Errorf("beta's latency not formatted as 1:20:\n%s", res.Stats)
 	}
 }
 
@@ -368,32 +368,46 @@ func mergedStats(t *testing.T, res MergeResult) map[string]int {
 
 // TestMergeStatsQuorum checks that one pinger can't decide a remailer's
 // stats: they come from key_quorum pingers, older ones filling in when
-// there are too few fresh ones, and future-dated stats aren't used.
+// there are fewer than 2*key_quorum-1 fresh ones, and future-dated stats
+// aren't used.
 func TestMergeStatsQuorum(t *testing.T) {
 	ring := testPubring(alpha, beta)
 	honest := "alpha 10 100"
-	// Two fresh pingers: the true median, not the worse value.
+	// Two fresh pingers: an older one keeps a wrong one from halving alpha's
+	// uptime, but doesn't make the merged stats old.
 	res := merge(2,
 		PingerFiles{Name: "a", Pubring: ring, Stats: testStats(time.Hour, honest, "beta 10 100")},
 		PingerFiles{Name: "b", Pubring: ring, Stats: testStats(30*time.Hour, honest, "beta 10 100")},
 		PingerFiles{Name: "evil", Pubring: ring, Stats: testStats(time.Hour, "alpha 10 0", "beta 10 100")},
 	)
-	if up := mergedStats(t, res); up["alpha"] != 500 || up["beta"] != 1000 {
-		t.Errorf("two fresh pingers: uptimes %v, want alpha 500 beta 1000", up)
+	if up := mergedStats(t, res); up["alpha"] != 1000 || up["beta"] != 1000 {
+		t.Errorf("two fresh pingers: uptimes %v, want 1000 each", up)
 	}
-	// Only one fresh pinger: the newest stale one fills in.
+	if gen := []byte("Generated: " + mergeNow.Add(-time.Hour).Format(generatedFormat)); !bytes.Contains(res.Stats, gen) {
+		t.Errorf("merged stats aren't dated %q:\n%s", gen, res.Stats)
+	}
+	// No third pinger: the mean of the two, not the worse value.
+	res = merge(2,
+		PingerFiles{Name: "a", Pubring: ring, Stats: testStats(time.Hour, honest, "beta 10 100")},
+		PingerFiles{Name: "evil", Pubring: ring, Stats: testStats(time.Hour, "alpha 10 0", "beta 10 100")},
+	)
+	if up := mergedStats(t, res); up["alpha"] != 500 || up["beta"] != 1000 {
+		t.Errorf("two pingers: uptimes %v, want alpha 500 beta 1000", up)
+	}
+	// Only one fresh pinger: the two newest stale ones fill in.
 	res = merge(2,
 		PingerFiles{Name: "a", Pubring: ring, Stats: testStats(30*time.Hour, honest, "beta 10 100")},
 		PingerFiles{Name: "b", Pubring: ring, Stats: testStats(40*time.Hour, honest, "beta 10 50")},
+		PingerFiles{Name: "c", Pubring: ring, Stats: testStats(50*time.Hour, "alpha 10 0", "beta 10 0")},
 		PingerFiles{Name: "evil", Pubring: ring, Stats: testStats(time.Hour, "alpha 10 0", "beta 10 0")},
 	)
-	if up := mergedStats(t, res); up["alpha"] != 500 || up["beta"] != 500 {
-		t.Errorf("one fresh pinger: uptimes %v, want 500 each", up)
+	if up := mergedStats(t, res); up["alpha"] != 1000 || up["beta"] != 500 {
+		t.Errorf("one fresh pinger: uptimes %v, want alpha 1000 beta 500", up)
 	}
-	if !strings.Contains(strings.Join(res.Notes, "\n"), "a: stats are 30h0m0s old, used where fresher ones are missing") {
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "a: stats are 30h0m0s old, used where fewer than 3 fresher ones exist") {
 		t.Errorf("fallback not reported: %v", res.Notes)
 	}
-	if !strings.Contains(strings.Join(res.Notes, "\n"), "b: stats are 40h0m0s old, not used") {
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "c: stats are 50h0m0s old, not used") {
 		t.Errorf("unused stats not reported: %v", res.Notes)
 	}
 	// Future stats aren't fresh, and aren't used at all.
@@ -423,6 +437,36 @@ func TestMergeStatsQuorum(t *testing.T) {
 	)
 	if res.Stats != nil {
 		t.Errorf("stats from one pinger used:\n%s", res.Stats)
+	}
+}
+
+// TestMergeLongOptions checks that a pinger with a very long Options column
+// can't get a remailer's merged line skipped as too long, which would take
+// the remailer out of the random choice.
+func TestMergeLongOptions(t *testing.T) {
+	ring := testPubring(alpha, beta)
+	honest := testStats(2*time.Hour, "alpha 10 100", "beta 10 100")
+	// Dated half an hour ahead, so that it's the freshest.  Its line for
+	// alpha is just short enough to be read.
+	evil := bytes.Replace(testStats(-30*time.Minute, "beta 10 100"), []byte("beta "),
+		[]byte("alpha x 0:10 x 100%"+strings.Repeat("D", maxLine-40)+"\nbeta "), 1)
+	res := merge(2,
+		PingerFiles{Name: "a", Pubring: ring, Stats: honest},
+		PingerFiles{Name: "b", Pubring: ring, Stats: honest},
+		PingerFiles{Name: "evil", Pubring: ring, Stats: evil},
+	)
+	if up := mergedStats(t, res); up["alpha"] != 1000 || up["beta"] != 1000 {
+		t.Errorf("uptimes %v, want 1000 each", up)
+	}
+}
+
+// TestStatsNaN checks that an uptime that is no number is refused: it's
+// neither below 0 nor above 100.
+func TestStatsNaN(t *testing.T) {
+	stats := bytes.Replace(testStats(time.Hour, "alpha 10 100", "beta 10 100"), []byte("100.0%"), []byte("NaN%"), 1)
+	res := merge(1, PingerFiles{Name: "a", Pubring: testPubring(alpha, beta), Stats: stats})
+	if up := mergedStats(t, res); len(up) != 1 || up["beta"] != 1000 {
+		t.Errorf("uptimes %v, want only that of beta", up)
 	}
 }
 

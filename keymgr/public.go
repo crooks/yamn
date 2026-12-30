@@ -243,10 +243,9 @@ func (p Pubring) Get(ref string) (r Remailer, err error) {
 
 // statsRow is one remailer's line in an mlist2.txt file.
 type statsRow struct {
-	name    string
-	latent  int    // Latency (minutes)
-	uptime  int    // Uptime (10ths of a %)
-	options string // Options column, as published
+	name   string
+	latent int // Latency (minutes)
+	uptime int // Uptime (10ths of a %)
 }
 
 // warnFunc reports a problem with a single entry of a keyring or stats
@@ -331,10 +330,9 @@ func readStats(r io.Reader, name string, warn warnFunc) (generated time.Time, ro
 				parsePhase++
 			}
 		case 2:
-			// Expecting stats.  Splitting the line at the % sign takes
-			// out the risk of Options being interpreted as an
-			// unpredictable number of fields.
-			fields, options, _ := strings.Cut(line, "%")
+			// Expecting stats.  The Options after the % sign can have
+			// any number of fields, and aren't used.
+			fields, _, _ := strings.Cut(line, "%")
 			elements := strings.Fields(fields)
 			if len(elements) == 0 {
 				// An empty line implies we've read all stats entries
@@ -349,7 +347,6 @@ func readStats(r io.Reader, name string, warn warnFunc) (generated time.Time, ro
 			if !ok {
 				continue
 			}
-			row.options = strings.TrimSpace(options)
 			rows = append(rows, row)
 		}
 	}
@@ -405,7 +402,8 @@ func parseStatsRow(elements []string, warn warnFunc) (row statsRow, ok bool) {
 		warn("%s: Invalid uptime", row.name)
 		return
 	}
-	if uptmp < 0 || uptmp > 100 {
+	// Written so that NaN, which ParseFloat takes, is refused too.
+	if !(uptmp >= 0 && uptmp <= 100) {
 		warn("%s: Uptime out of range", row.name)
 		return
 	}

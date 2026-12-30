@@ -89,7 +89,7 @@ urls:
     # mlist2.txt.<name>. A key is only used if key_quorum pingers publish it,
     # so one wrong or compromised pinger can't add or replace a key. Stats
     # are the median of the pingers' whose stats are at most
-    # stats.stale_hours old, older ones filling in up to key_quorum. See
+    # stats.stale_hours old, older ones filling in up to 2*key_quorum-1. See
     # yamn.yml.client for an example. An entry can also list the pinger's
     # minisign public keys in "keys", as in pinger_keys below. Then its copy
     # only counts while the signature stored with it (<file>.minisig) has
@@ -235,8 +235,8 @@ stats:
     # Don't reuse a remailer within this many hops of the chain
     distance: 2
     # Warn if the stats are older than this many hours. Older stats are still
-    # used; with several pingers, only where fewer than urls.key_quorum of them
-    # have stats within this age for a remailer.
+    # used; with several pingers, only where fewer than 2*urls.key_quorum-1 of
+    # them have stats within this age for a remailer.
     stale_hours: 24
     # Also consider remailers whose keys have expired
     use_expired: false
