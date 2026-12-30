@@ -150,8 +150,8 @@ mail:
     # hosts it allows; yamn warns if it would be used.
     smtp_relay: fleegle.mixmin.net
     smtp_port: "587"
-    # Deliver directly to the MX of each recipient domain, one SMTP session
-    # per domain, so each server only sees its own recipients. A domain
+    # Deliver directly to the MX of each recipient domain, in separate SMTP
+    # sessions, so each server only sees its own recipients. A domain
     # without MX records gets the mail at its own address; one with a null
     # MX, or that doesn't exist, can't receive mail. If a server can't be
     # reached or defers some recipients (4xx), the domain's next MX hosts are

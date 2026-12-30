@@ -750,9 +750,9 @@ func relaySend(payload []byte, sendTo []string) (done []string, err error) {
 // than it would alone.
 const maxMXHosts = 3
 
-// mxSend delivers payload to the MX of each recipient domain in turn, with
-// one SMTP session per domain, so every server only learns its own
-// recipients.  It returns like mailRecipients.
+// mxSend delivers payload to the MX hosts of each recipient domain in turn,
+// with separate SMTP sessions for each domain, so every server only learns
+// its own recipients.  It returns like mailRecipients.
 func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 	var errs []error
 	delivered, pending := false, false
@@ -1090,7 +1090,7 @@ func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string
 		default:
 			// A network error, or the relay refusing to relay.
 			smtpLog(log.Warnf, "SMTP RCPT", serverAddr, directMX, rerr)
-			return nil, rerr
+			return refused, rerr
 		}
 	}
 	if len(accepted) == 0 {
