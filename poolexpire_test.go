@@ -2,60 +2,35 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
-// TestQuietPoolExpiry checks that outbound messages ("m" files) older than
-// pool.max_age are deleted even when the pool is too small to send, while a
-// file at the limit and non-"m" pool files stay, and a second batch the same
-// day does not scan the files again.
+// TestQuietPoolExpiry checks that a remailer deletes outbound messages older
+// than pool.max_age even if the pool holds too few messages to send any, and
+// leaves the others and the other kinds of pool files.
 func TestQuietPoolExpiry(t *testing.T) {
-	setupTestConfig(t)
-	cfg.Files.Pooldir = t.TempDir()
-	cfg.Mail.Outfile = true
-	now := time.Now().UTC()
-
-	writeDated := func(prefix string, days int) string {
+	setupSingleRun(t)
+	cfg.Pool.MaxAge = 28
+	aged := func(prefix string, days int) string {
 		t.Helper()
-		d := now.AddDate(0, 0, -days).Format(shortdate)
-		name, err := writePoolFile(prefix, internalHeaderLine(d, nil), []byte("To: recipient@example.invalid\n\nbody\n"))
+		name, err := writePlainToPool([]byte("To: someone@example.invalid\n\nbody\n"), prefix)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return filepath.Join(cfg.Files.Pooldir, name)
+		date := time.Now().AddDate(0, 0, -days)
+		if err := os.Chtimes(cfg.Files.Pooldir+"/"+name, date, date); err != nil {
+			t.Fatal(err)
+		}
+		return name
 	}
-
-	expired := writeDated("m", cfg.Pool.MaxAge+17)
-	atLimit := writeDated("m", cfg.Pool.MaxAge)
-	fresh := writeDated("m", 1)
-	chunk := writeDated("p", cfg.Pool.MaxAge+17)
-
-	// Confirm the pool is below size+min_send, so binomialMix sends nothing.
-	if got := getBatchSize(3); got != 0 {
-		t.Fatalf("getBatchSize(3) = %d, want 0 (quiet pool)", got)
+	expired, recent, chunk := aged("m", 29), aged("m", 27), aged("p", 1)
+	if err := loopServer(); err != nil {
+		t.Fatalf("loopServer: %s", err)
 	}
-
-	sendPoolBatch()
-
-	if _, err := os.Stat(expired); !os.IsNotExist(err) {
-		t.Errorf("expired outbound file remains after quiet batch (max_age=%d)", cfg.Pool.MaxAge)
-	}
-	if _, err := os.Stat(atLimit); err != nil {
-		t.Errorf("outbound file at max_age (%d days) was deleted: %v", cfg.Pool.MaxAge, err)
-	}
-	if _, err := os.Stat(fresh); err != nil {
-		t.Errorf("fresh outbound file was deleted: %v", err)
-	}
-	if _, err := os.Stat(chunk); err != nil {
-		t.Errorf("non-outbound chunk file was deleted: %v", err)
-	}
-
-	// A second batch the same day must not scan the pool files again.
-	laterExpired := writeDated("m", cfg.Pool.MaxAge+17)
-	sendPoolBatch()
-	if _, err := os.Stat(laterExpired); err != nil {
-		t.Errorf("second batch the same day re-scanned and deleted %s", filepath.Base(laterExpired))
+	for name, want := range map[string]bool{expired: false, recent: true, chunk: true} {
+		if _, err := os.Stat(cfg.Files.Pooldir + "/" + name); (err == nil) != want {
+			t.Errorf("%s (%s) still there: %v, want %v", name, map[string]string{expired: "29 days", recent: "27 days", chunk: "chunk"}[name], err == nil, want)
+		}
 	}
 }

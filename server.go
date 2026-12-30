@@ -93,8 +93,9 @@ func loopServer() (err error) {
 	idLogExpire()
 	// Clean the chunk DB
 	chunkClean()
-	// Delete old rejected mail
+	// Delete old rejected mail and outbound messages
 	expireRejected()
+	expirePool()
 	// Complain about poor configs
 	nagOperator()
 	startupKeys(secret)
@@ -161,8 +162,9 @@ func loopServer() (err error) {
 			idLogExpire()
 			// Expire entries in the chunker
 			chunkClean()
-			// Delete old rejected mail
+			// Delete old rejected mail and outbound messages
 			expireRejected()
+			expirePool()
 			// Report daily throughput and reset to zeros
 			stats.reportAndReset()
 			// Reset dayOfMonth to today

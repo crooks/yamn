@@ -54,7 +54,6 @@ func sendPoolBatch() {
 		return
 	}
 	defer unlock()
-	expireOutboundPool()
 	// Read dynamic mix of outbound files from the Pool
 	// filenames = dynamicMix()
 	// Read binomialMix of outbound files from the Pool
@@ -259,43 +258,6 @@ func binomialMix() (batch []string) {
 	return
 }
 
-var (
-	poolExpiryMu  sync.Mutex
-	poolExpiryAt  time.Time
-	poolExpiryDir string
-)
-
-// expireOutboundPool deletes outbound messages ("m" files) older than
-// pool.max_age, at most once a day per process, so they don't stay while the
-// pool is too small to send.  Caller holds the pool lock.
-func expireOutboundPool() {
-	dir := cfg.Files.Pooldir
-	poolExpiryMu.Lock()
-	defer poolExpiryMu.Unlock()
-	if !poolExpiryAt.IsZero() && poolExpiryDir == dir && time.Since(poolExpiryAt) < 24*time.Hour {
-		return
-	}
-	names, err := readDir(dir, "m")
-	if err != nil {
-		return
-	}
-	poolExpiryAt, poolExpiryDir = time.Now(), dir
-	deleted := 0
-	for _, name := range names {
-		fqfn := path.Join(dir, name)
-		if content, err := os.ReadFile(fqfn); err == nil && poolFileAge(fqfn, content) > cfg.Pool.MaxAge {
-			if err := os.Remove(fqfn); err != nil {
-				log.Errorf("Failed to remove %s from %s\n", name, dir)
-			} else {
-				deleted++
-			}
-		}
-	}
-	if deleted > 0 {
-		log.Infof("Deleted %d outbound pool messages older than %d days", deleted, cfg.Pool.MaxAge)
-	}
-}
-
 // Delete a given file from the pool
 func poolDelete(filename string) {
 	// Delete a pool file
@@ -462,31 +424,45 @@ func rejectMail(dir maildir.Dir, key, reason string, detail error) {
 // expireRejected deletes messages in the rejected Maildir folder that are
 // older than pool.rejected_age days.
 func expireRejected() {
-	rejected := rejectedMaildir()
-	maxAge := time.Duration(cfg.Pool.RejectedAge) * 24 * time.Hour
 	deleted := 0
 	for _, sub := range []string{"cur", "new"} {
-		subdir := path.Join(string(rejected), sub)
-		entries, err := os.ReadDir(subdir)
-		if err != nil {
-			// The folder only exists once a message has been rejected.
-			continue
-		}
-		for _, e := range entries {
-			info, err := e.Info()
-			if err != nil || e.IsDir() || time.Since(info.ModTime()) <= maxAge {
-				continue
-			}
-			if err := os.Remove(path.Join(subdir, e.Name())); err != nil {
-				log.Warnf("Failed to delete expired rejected mail %s: %s", e.Name(), err)
-				continue
-			}
-			deleted++
-		}
+		// The folder only exists once a message has been rejected.
+		deleted += expireFiles(path.Join(string(rejectedMaildir()), sub), "", cfg.Pool.RejectedAge)
 	}
 	if deleted > 0 {
 		log.Infof("Deleted %d rejected mails older than %d days", deleted, cfg.Pool.RejectedAge)
 	}
+}
+
+// expirePool deletes outbound messages older than pool.max_age days.
+// mailPoolFile refuses to send them, but gets to see them only when the pool
+// holds enough messages for a batch.
+func expirePool() {
+	if n := expireFiles(cfg.Files.Pooldir, "m", cfg.Pool.MaxAge); n > 0 {
+		log.Infof("Deleted %d outbound messages older than %d days", n, cfg.Pool.MaxAge)
+	}
+}
+
+// expireFiles deletes the files in dir that are older than days and whose
+// names start with prefix, and returns how many.
+func expireFiles(dir, prefix string, days int) (deleted int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	maxAge := time.Duration(days) * 24 * time.Hour
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || time.Since(info.ModTime()) <= maxAge {
+			continue
+		}
+		if err := os.Remove(path.Join(dir, e.Name())); err != nil {
+			log.Warnf("Failed to delete the expired %s: %s", e.Name(), err)
+			continue
+		}
+		deleted++
+	}
+	return
 }
 
 // logDecodeError logs an error from decoding a received message with logf.
