@@ -129,8 +129,76 @@ func TestImportSecringBadSecretHex(t *testing.T) {
 		strings.Repeat("cd", 16) + "\n" + sk + "zz\n-----End Mixmaster Secret Key-----\n"
 	os.WriteFile(file, []byte(ring), 0600)
 	s := NewSecring(file, filepath.Join(t.TempDir(), "key.txt"))
-	s.ImportSecring()
+	if err := s.ImportSecring(); err != nil {
+		t.Fatalf("damaged block returned error: %v", err)
+	}
 	if s.Count() != 0 {
 		t.Errorf("secret key line %q (not valid hex) was accepted", sk+"zz")
+	}
+}
+
+// TestImportSecringErrorsAndFutureKey checks that an unreadable secring
+// returns an error and leaves the path intact, that a key created tomorrow
+// is preserved by Purge without counting as active (and CheckAdvertised
+// still fails for it), and that a damaged block doesn't hide a good one.
+func TestImportSecringErrorsAndFutureKey(t *testing.T) {
+	// A directory at secring.mix can't be read by any user.
+	dir := t.TempDir()
+	badPath := filepath.Join(dir, "secring.mix")
+	if err := os.Mkdir(badPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := NewSecring(badPath, filepath.Join(dir, "key.txt"))
+	if err := s.ImportSecring(); err == nil {
+		t.Fatal("ImportSecring succeeded on a directory")
+	}
+	if fi, err := os.Stat(badPath); err != nil || !fi.IsDir() {
+		t.Fatalf("unreadable secring path changed: %v, %v", fi, err)
+	}
+
+	// A key created tomorrow is kept in memory and written back by Purge,
+	// with active = 0, and CheckAdvertised still rejects it.
+	s = newTestSecring(t)
+	s.SetName("test")
+	s.SetAddress("test@example.invalid")
+	s.SetVersion("0.2.7")
+	now := time.Now().UTC()
+	tomorrow := now.AddDate(0, 0, 1)
+	futureID := addSecret(s, 7, tomorrow, now.AddDate(0, 0, 15))
+	s.WritePublic(bytes.Repeat([]byte{7}, 32), futureID)
+
+	r := NewSecring(s.secringFile, s.pubkeyFile)
+	r.SetValidity(14, 28)
+	if err := r.ImportSecring(); err != nil {
+		t.Fatalf("ImportSecring: %v", err)
+	}
+	active, _, _, purged := r.Purge()
+	if active != 0 || purged != 0 {
+		t.Fatalf("future key Purge: active=%d purged=%d, want 0 and 0", active, purged)
+	}
+	if b, err := os.ReadFile(s.secringFile); err != nil || !strings.Contains(string(b), futureID) {
+		t.Fatalf("Purge dropped tomorrow's key from secring.mix: %v", err)
+	}
+	if _, err := r.CheckAdvertised(); err == nil || !strings.Contains(err.Error(), "not valid until") {
+		t.Errorf("CheckAdvertised on future key = %v, want not valid until", err)
+	}
+
+	// A damaged block next to a good one still loads the good one with nil error.
+	good := newTestSecring(t)
+	goodID := addSecret(good, 8, now.AddDate(0, 0, -1), now.AddDate(0, 0, 13))
+	raw, err := os.ReadFile(good.secringFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := "-----Begin Mixmaster Secret Key-----\nCreated: bad-date\n-----End Mixmaster Secret Key-----\n\n"
+	if err := os.WriteFile(good.secringFile, append([]byte(damaged), raw...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	g := NewSecring(good.secringFile, good.pubkeyFile)
+	if err := g.ImportSecring(); err != nil {
+		t.Fatalf("damaged block next to good one returned error: %v", err)
+	}
+	if _, err := g.GetSK(goodID); err != nil || g.Count() != 1 {
+		t.Errorf("good key not loaded: count=%d err=%v", g.Count(), err)
 	}
 }
