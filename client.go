@@ -88,6 +88,12 @@ func readMessage(r io.Reader, name string) []byte {
 			)
 		}
 	}
+	body, err := io.ReadAll(msg.Body)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: Error reading message: %v\n", name, err)
+		os.Exit(1)
+	}
+	msg.Body = bytes.NewReader(body)
 	plain := assemble(*msg)
 	if limited.N <= 0 {
 		fmt.Fprintf(os.Stderr, "%s: Message larger than %d bytes\n", name, maxMessageRead)

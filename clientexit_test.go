@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"net/mail"
 	"os"
 	"os/exec"
@@ -172,6 +174,26 @@ func TestParseChain(t *testing.T) {
 		if (err != nil) != (tt.want == nil) || !slices.Equal(got, tt.want) {
 			t.Errorf("parseChain(%q) = %q, %v; want %q", tt.in, got, err, tt.want)
 		}
+	}
+}
+
+type failReader struct{}
+
+func (failReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+// TestClientBodyReadError checks that a read error while reading the message
+// body ends the client with exit status 1 instead of sending a truncated
+// message.
+func TestClientBodyReadError(t *testing.T) {
+	if os.Getenv("YAMN_EXIT_CHILD") != "" {
+		setupTestConfig(t)
+		r := io.MultiReader(strings.NewReader("To: alice@example.invalid\n\nfirst part"), failReader{})
+		_ = readMessage(r, "test")
+		os.Exit(0)
+	}
+	out, _, err := clientExitChild(t, "TestClientBodyReadError")
+	if err == nil || !strings.Contains(out, "Error reading message") {
+		t.Errorf("Body read error: want exit status 1 with error message, got %v\n%s", err, out)
 	}
 }
 
