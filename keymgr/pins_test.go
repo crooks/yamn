@@ -261,6 +261,28 @@ func TestPinAcceptReject(t *testing.T) {
 	if len(pr.store.Held) > 0 {
 		t.Errorf("rejected change kept: %v", pr.store.Held)
 	}
+
+	// A rejected key stays held when the pinned key enters its 72-hour
+	// rotation window (48 hours left) and after it expires; a different
+	// new key in that window rotates as usual.
+	pr = newPinRun(t, PinHold)
+	pr.at(pinNow, pinAlphaOld)
+	pr.at(pinNow.Add(time.Hour), pinAlphaNew)
+	if _, err := pr.store.Reject("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	nearExpiry := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC) // 48 hours before 2026-10-29 end
+	if used, held, _ := pr.at(nearExpiry, pinAlphaNew); used["alpha"] != "" || !strings.Contains(held["alpha"], "rejected") {
+		t.Fatalf("48h before expiry: rejected key accepted: used %v held %q", used, held)
+	}
+	afterExpiry := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	if used, held, _ := pr.at(afterExpiry, pinAlphaNew); used["alpha"] != "" || !strings.Contains(held["alpha"], "rejected") {
+		t.Fatalf("after expiry: rejected key accepted: used %v held %q", used, held)
+	}
+	otherNew := testKey{name: "alpha", addr: "alpha@example.org", seed: 16, from: "2026-10-28", to: "2026-11-11"}
+	if used, held, warnings := pr.at(nearExpiry, otherNew); used["alpha"] != uses(otherNew) || len(held) > 0 || len(warnings) > 0 {
+		t.Fatalf("different new key in rotation window: used %v held %v warnings %q", used, held, warnings)
+	}
 }
 
 // TestPinRetention checks that pins of remailers no longer listed are
