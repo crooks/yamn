@@ -8,8 +8,10 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeNNTP serves POSTs, as a server in transit mode until MODE READER, and
@@ -249,5 +251,24 @@ func TestNewsReplies(t *testing.T) {
 		if _, err := postFile(t, msg); err == nil || len(got) != 0 {
 			t.Errorf("reply %q: the post should have used up the limit: %v", reply, err)
 		}
+	}
+}
+
+// TestNewsGroupsCost checks that repeated groups are removed, and that a
+// message with a very long Newsgroups header doesn't keep the exit busy.
+func TestNewsGroupsCost(t *testing.T) {
+	if got := newsGroups("alt.a, alt.b,,alt.a ,alt.c"); !slices.Equal(got, []string{"alt.a", "alt.b", "alt.c"}) {
+		t.Errorf("got %q", got)
+	}
+	var b strings.Builder
+	for i := range 200000 {
+		fmt.Fprintf(&b, "%06d,", i)
+	}
+	start := time.Now()
+	if n := len(newsGroups(b.String())); n != 200000 {
+		t.Errorf("%d groups, want 200000", n)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("splitting 200000 groups took %s", d)
 	}
 }

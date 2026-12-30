@@ -17,7 +17,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,8 +33,10 @@ var newsDropHeaders = []string{
 
 // newsGroups splits a Newsgroups or Followup-To value into group names.
 func newsGroups(value string) (groups []string) {
+	seen := make(map[string]bool) // A message can name very many groups
 	for _, g := range strings.Split(value, ",") {
-		if g = strings.TrimSpace(g); g != "" && !slices.Contains(groups, g) {
+		if g = strings.TrimSpace(g); g != "" && !seen[g] {
+			seen[g] = true
 			groups = append(groups, g)
 		}
 	}
