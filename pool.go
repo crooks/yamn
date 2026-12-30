@@ -145,15 +145,6 @@ func sendReplyFile(filename string) {
 // poolOutboundSend flushes the outbound pool.  This should only be performed
 // on clients, where all messages should be sent instantly after creation.
 func poolOutboundSend() {
-	var err error
-	if cfg.Remailer.Daemon || flag.Daemon {
-		// This should never happen.  If the server is started as a
-		// daemon, the serverPoolOutboundSend process is initiated and
-		// runs in an endless loop.  This function would conflict with
-		// it.
-		err = errors.New("cannot flush pool when running as a daemon")
-		panic(err)
-	}
 	unlock, err := lockPool()
 	if err != nil {
 		log.Warnf("Not flushing the pool: %s", err)
