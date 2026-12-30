@@ -129,51 +129,58 @@ func TestGenerateKeypairSecretFirst(t *testing.T) {
 	}
 }
 
-// TestEnsureKeyExpiredAdvertised checks the midnight key check of a running
-// remailer: after a clock correction key.txt can advertise an expired key
-// while another one is active.
-func TestEnsureKeyExpiredAdvertised(t *testing.T) {
-	setupTestConfig(t)
-	s := newTestSecring()
-	pubA, secA := eccGenerate()
-	idA := s.Insert(pubA, secA)
-	s.WriteSecret(idA)
-	a, err := os.ReadFile(cfg.Files.Secring)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pubB, secB := eccGenerate()
-	idB := s.Insert(pubB, secB)
-	s.WriteSecret(idB)
-	s.WritePublic(pubB, idB)
-	// B was generated while the clock was 20 days behind.
-	both, err := os.ReadFile(cfg.Files.Secring)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := string(both[len(a):])
-	now := time.Now().UTC()
-	for _, days := range []int{0, 14} {
-		b = strings.Replace(b, now.AddDate(0, 0, days).Format("2006-01-02"), now.AddDate(0, 0, days-20).Format("2006-01-02"), 1)
-	}
-	if err := os.WriteFile(cfg.Files.Secring, append(a, b...), 0600); err != nil {
-		t.Fatal(err)
-	}
+// TestEnsureKeyAdvertised checks the midnight key check of a running
+// remailer: after a clock correction key.txt can advertise a key that is
+// expired or about to, while another one is active.
+func TestEnsureKeyAdvertised(t *testing.T) {
+	for _, tt := range []struct {
+		behind int    // days the clock was behind when the key was made
+		want   string // what CheckAdvertised says about it
+	}{{20, "expired"}, {13, "expires"}, {5, ""}} {
+		setupTestConfig(t)
+		s := newTestSecring()
+		pubA, secA := eccGenerate()
+		idA := s.Insert(pubA, secA)
+		s.WriteSecret(idA)
+		a, err := os.ReadFile(cfg.Files.Secring)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pubB, secB := eccGenerate()
+		idB := s.Insert(pubB, secB)
+		s.WriteSecret(idB)
+		s.WritePublic(pubB, idB)
+		both, err := os.ReadFile(cfg.Files.Secring)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := string(both[len(a):])
+		now := time.Now().UTC()
+		for _, days := range []int{14, 0} {
+			b = strings.Replace(b, now.AddDate(0, 0, days).Format("2006-01-02"),
+				now.AddDate(0, 0, days-tt.behind).Format("2006-01-02"), 1)
+		}
+		if err := os.WriteFile(cfg.Files.Secring, append(a, b...), 0600); err != nil {
+			t.Fatal(err)
+		}
 
-	r := newTestSecring()
-	if err := r.ImportSecring(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.CheckAdvertised(); err == nil || !strings.Contains(err.Error(), "expired") {
-		t.Fatalf("advertised key: %v, want expired", err)
-	}
-	if !ensureKey(r) {
-		t.Error("no new key generated")
-	}
-	if adv, err := r.CheckAdvertised(); err != nil || adv == idA || adv == idB {
-		t.Errorf("advertising %s, %v; want a new key", adv, err)
-	}
-	if ensureKey(r) {
-		t.Error("a second new key generated")
+		r := newTestSecring()
+		if err := r.ImportSecring(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.CheckAdvertised()
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Fatalf("%d days behind: advertised key: %v, want %q", tt.behind, err, tt.want)
+		}
+		if made := ensureKey(r); made != (tt.want != "") {
+			t.Errorf("%d days behind: new key generated: %t", tt.behind, made)
+		}
+		adv, err := r.CheckAdvertised()
+		if err != nil || adv == idA || (adv == idB) != (tt.want == "") {
+			t.Errorf("%d days behind: advertising %s, %v", tt.behind, adv, err)
+		}
+		if ensureKey(r) {
+			t.Errorf("%d days behind: another new key generated", tt.behind)
+		}
 	}
 }

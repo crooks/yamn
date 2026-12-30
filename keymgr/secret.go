@@ -373,6 +373,13 @@ func (s *Secring) CheckAdvertised() (keyidstr string, err error) {
 			s.pubkeyFile, keyidstr, key.until.UTC().Format(date_format))
 		return
 	}
+	// As in Purge: time for a new key, also while another one is active.
+	expiring := key.until.Add(time.Duration(-expiringDays) * time.Hour)
+	if _, expiringNextMidnight := midnights(expiring); time.Now().After(expiringNextMidnight) {
+		err = fmt.Errorf("%s advertises keyid %s, which expires on %s",
+			s.pubkeyFile, keyidstr, key.until.UTC().Format(date_format))
+		return
+	}
 	// The advertised public key must belong to the secret key.
 	priv, err := ecdh.X25519().NewPrivateKey(key.sk)
 	if err != nil {
