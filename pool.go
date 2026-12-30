@@ -54,6 +54,7 @@ func sendPoolBatch() {
 		return
 	}
 	defer unlock()
+	expireOutboundPool()
 	// Read dynamic mix of outbound files from the Pool
 	// filenames = dynamicMix()
 	// Read binomialMix of outbound files from the Pool
@@ -220,8 +221,10 @@ func getBatchSize(poolSize int) int {
 	return min(sendable, maxSend)
 }
 
-// binomialMix returns a batched subset of Pool files to send using a
-// Probability B/P method of selecting each file.
+// binomialMix returns a subset of pool files to send: it considers
+// getBatchSize(poolSize) random files (up to pool.rate percent of the pool)
+// and sends each with probability batchSize/poolSize, so with rate 65 about
+// 42 percent of a large pool leave per batch, and fewer of a small one.
 func binomialMix() (batch []string) {
 	poolFiles, err := readDir(cfg.Files.Pooldir, "m")
 	if err != nil {
@@ -254,6 +257,43 @@ func binomialMix() (batch []string) {
 		len(batch),
 	)
 	return
+}
+
+var (
+	poolExpiryMu  sync.Mutex
+	poolExpiryAt  time.Time
+	poolExpiryDir string
+)
+
+// expireOutboundPool deletes outbound messages ("m" files) older than
+// pool.max_age, at most once a day per process, so they don't stay while the
+// pool is too small to send.  Caller holds the pool lock.
+func expireOutboundPool() {
+	dir := cfg.Files.Pooldir
+	poolExpiryMu.Lock()
+	defer poolExpiryMu.Unlock()
+	if !poolExpiryAt.IsZero() && poolExpiryDir == dir && time.Since(poolExpiryAt) < 24*time.Hour {
+		return
+	}
+	names, err := readDir(dir, "m")
+	if err != nil {
+		return
+	}
+	poolExpiryAt, poolExpiryDir = time.Now(), dir
+	deleted := 0
+	for _, name := range names {
+		fqfn := path.Join(dir, name)
+		if content, err := os.ReadFile(fqfn); err == nil && poolFileAge(fqfn, content) > cfg.Pool.MaxAge {
+			if err := os.Remove(fqfn); err != nil {
+				log.Errorf("Failed to remove %s from %s\n", name, dir)
+			} else {
+				deleted++
+			}
+		}
+	}
+	if deleted > 0 {
+		log.Infof("Deleted %d outbound pool messages older than %d days", deleted, cfg.Pool.MaxAge)
+	}
 }
 
 // Delete a given file from the pool

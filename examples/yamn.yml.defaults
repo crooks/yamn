@@ -243,7 +243,9 @@ stats:
 pool:
     # Messages kept in the pool before any are sent
     size: 5
-    # Percentage of the pool sent per batch
+    # Percentage of the pool considered per batch; each of those messages is
+    # then sent with about the same probability, so with 65 about 42 percent
+    # of a large pool leave per batch, and fewer of a small one.
     rate: 65
     # Minimum number of messages to consider sending
     min_send: 5
@@ -258,7 +260,8 @@ pool:
     # deletes the message at once; recipients rejected with 5xx are skipped
     # and the others still get it. Through smtp_relay, only an address error
     # (5.1.x) counts as permanent; other 5xx replies there (e.g. relaying
-    # denied) are retried.
+    # denied) are retried. Expired messages are also removed while the pool
+    # is too small to send.
     max_age: 28
     # Delete mail in Maildir/.rejected (incoming mail that isn't a yamn
     # message) older than this many days. Bounces there can quote messages
