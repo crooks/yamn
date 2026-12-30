@@ -21,51 +21,28 @@ import (
 	"github.com/Masterminds/log-go"
 )
 
-const (
-	maxHeaderLine  = 998
-	foldHeaderLine = 78
-)
-
-// foldHeader folds a header line longer than maxHeaderLine at existing spaces
-// into lines of about foldHeaderLine characters.  Shorter lines, and values
-// without a space, are returned unchanged.
+// foldHeader returns the header line for name and val.  A line longer than
+// 998 characters, which mail servers can refuse (RFC 5322, 2.1.1), is folded
+// before its spaces into lines of up to 78 characters where they allow it.
 func foldHeader(name, val string) string {
 	line := name + ": " + val
-	if len(line) <= maxHeaderLine || !strings.ContainsRune(val, ' ') {
+	if len(line) <= 998 {
 		return line
 	}
 	var out strings.Builder
-	out.Grow(len(line) + len(line)/foldHeaderLine)
-	out.WriteString(name)
-	out.WriteString(": ")
-	col := len(name) + 2
-	rest := val
-	for len(rest) > 0 {
-		limit := foldHeaderLine - col
-		if limit > 0 && len(rest) <= limit {
-			out.WriteString(rest)
-			break
+	col := 0
+	for i, word := range strings.Split(line, " ") {
+		// The first word of the value stays on the line with the name.
+		if i > 1 && word != "" && col+1+len(word) > 78 {
+			out.WriteString("\n")
+			col = 0
 		}
-		i := -1
-		if limit > 0 {
-			i = strings.LastIndexByte(rest[:min(limit+1, len(rest))], ' ')
+		if i > 0 {
+			out.WriteString(" ")
+			col++
 		}
-		if i <= 0 {
-			if j := strings.IndexByte(rest[1:], ' '); j >= 0 {
-				i = j + 1
-			} else {
-				out.WriteString(rest)
-				break
-			}
-		}
-		if i+1 >= len(rest) {
-			out.WriteString(rest)
-			break
-		}
-		out.WriteString(rest[:i])
-		out.WriteString("\n ")
-		rest = rest[i+1:]
-		col = 1
+		out.WriteString(word)
+		col += len(word)
 	}
 	return out.String()
 }
