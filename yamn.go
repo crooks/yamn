@@ -31,6 +31,9 @@ const (
 	base64LineWrap        = 64
 	rfc5322date           = "Mon, 2 Jan 2006 15:04:05 -0700"
 	shortdate             = "2 Jan 2006"
+	// exTempFail is EX_TEMPFAIL from <sysexits.h>: an MTA queues and retries
+	// the mail instead of bouncing it.
+	exTempFail = 75
 )
 
 var (
@@ -140,11 +143,11 @@ func main() {
 		stdin, err := ioutil.ReadAll(os.Stdin)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(exTempFail)
 		}
 		if _, err := deliverToMaildir(maildir.Dir(cfg.Files.Maildir), stdin); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			os.Exit(exTempFail)
 		}
 	} else if flag.Remailer {
 		err = loopServer()

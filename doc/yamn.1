@@ -149,7 +149,10 @@ Read an incoming mail from STDIN and store it in the remailer's Maildir, as an
 MTA would deliver it.  STDIN may also hold an mbox of several mails, such as
 the output of
 .BR --stdout ,
-which is split into one Maildir message per mail.
+which is split into one Maildir message per mail.  If reading STDIN or storing
+the mail (or part of an mbox) fails, yamn exits with status 75
+.RB ( EX_TEMPFAIL )
+so the MTA retries instead of bouncing.
 .TP
 .B "--refresh"
 Download the public keyring and statistics now (from
@@ -233,6 +236,13 @@ that can't be built, no To, Cc or Bcc address, or more than two arguments.
 Every chunk and copy is encrypted before the first one is pooled, so after
 an error nothing of the message is sent.  A dummy message that can't be
 built only gives a warning.
+.PP
+With
+.BR -R / --read-mail ,
+yamn exits with 0 when all mail was stored, with 75
+.RB ( EX_TEMPFAIL )
+when reading STDIN or storing any mail in the Maildir fails (including part
+of an mbox), and with 1 on configuration or startup errors.
 .SH RUNNING YAMN
 yamn refuses to run as root, and on Windows as an administrator (run as
 administrator, as SYSTEM, or with UAC off), and exits with 1; only
