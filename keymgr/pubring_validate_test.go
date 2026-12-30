@@ -2,6 +2,7 @@ package keymgr
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,29 @@ func TestReadPubringValidatesHeader(t *testing.T) {
 		}
 		if warned == c.ok {
 			t.Errorf("name %q address %q: warned=%v", c.name, c.addr, warned)
+		}
+	}
+}
+
+// TestUnusableKey checks that a public key that gives everybody the same shared
+// key is ignored, wherever a keyring comes from.
+func TestUnusableKey(t *testing.T) {
+	// Numbers in little-endian order: 0, 1, and p-1, p and p+1 with p = 2^255-19.
+	number := func(first, middle, last byte) []byte {
+		b := bytes.Repeat([]byte{middle}, 32)
+		b[0], b[31] = first, last
+		return b
+	}
+	for _, pk := range [][]byte{
+		number(0, 0, 0), number(1, 0, 0), number(0xec, 0xff, 0x7f), number(0xed, 0xff, 0x7f), number(0xee, 0xff, 0x7f),
+	} {
+		bad := testKey{name: "bad", addr: "bad@example.org", raw: pk}
+		warned := ""
+		rems, err := readPubring(bytes.NewReader(testPubring(bad, alpha)), mergeNow, false, func(format string, a ...any) {
+			warned += fmt.Sprintf(format, a...)
+		})
+		if err != nil || len(rems) != 1 || rems[0].name != "alpha" || !strings.Contains(warned, "bad") {
+			t.Errorf("key %x: %d keys read (%v), warning %q", pk, len(rems), err, warned)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package keymgr
 
 import (
 	"bytes"
+	"crypto/ecdh"
 	"encoding/hex"
 	"fmt"
 	"github.com/dchest/blake2s"
@@ -263,6 +264,23 @@ func stderrWarn(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", a...)
 }
 
+// usableKey reports whether pk isn't one of the few public keys, such as 32 zero
+// bytes, with which the shared key is the same for everybody: everyone could
+// read what is encrypted for them, and box.Seal panics.
+func usableKey(pk []byte) bool {
+	pub, err := ecdh.X25519().NewPublicKey(pk)
+	if err != nil {
+		return false
+	}
+	// Any private key gives the error.
+	priv, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		return false
+	}
+	_, err = priv.ECDH(pub)
+	return err == nil
+}
+
 // ImportStats reads an mlist2.txt style file into a Pubring struct
 func (p *Pubring) ImportStats() (err error) {
 	f, err := os.Open(p.statsFile)
@@ -270,6 +288,10 @@ func (p *Pubring) ImportStats() (err error) {
 		return
 	}
 	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		return
+	}
 	generated, rows, err := readStats(f, p.statsFile, stderrWarn)
 	if err != nil {
 		return
@@ -295,10 +317,6 @@ func (p *Pubring) ImportStats() (err error) {
 		p.pub[remAddr] = tmp
 	}
 	// Update last-imported timestamp for stats
-	stat, err := os.Stat(p.statsFile)
-	if err != nil {
-		panic(err)
-	}
 	p.statsImported = stat.ModTime()
 	p.stats = true
 	return
@@ -634,6 +652,11 @@ func readPubring(r io.Reader, now time.Time, useExpired bool, warn warnFunc) (re
 			// mismatch means the key block was altered or corrupted.
 			if !bytes.Equal(makeKeyID(pkdata), rem.Keyid) {
 				warn("%s: Keyid does not match public key. Ignoring key.", rem.name)
+				key_phase = 0
+				continue
+			}
+			if !usableKey(pkdata) {
+				warn("%s: Public key can't be used for encryption. Ignoring key.", rem.name)
 				key_phase = 0
 				continue
 			}

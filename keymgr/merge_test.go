@@ -19,12 +19,18 @@ var mergeNow = time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 type testKey struct {
 	name, addr string
 	seed       byte   // the public key is 32 bytes of seed
+	raw        []byte // or this
 	version    string // default 4:0.2.7
 	caps       string // default E
 	from, to   string // default 2026-10-15 and 2026-10-29
 }
 
-func (k testKey) pk() []byte { return bytes.Repeat([]byte{k.seed}, 32) }
+func (k testKey) pk() []byte {
+	if k.raw != nil {
+		return k.raw
+	}
+	return bytes.Repeat([]byte{k.seed}, 32)
+}
 
 func (k testKey) keyid() string { return hex.EncodeToString(makeKeyID(k.pk())) }
 
