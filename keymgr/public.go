@@ -36,6 +36,7 @@ type Pubring struct {
 	useExpired     bool   // Consider exired keys (for Echolot)
 	pub            map[string]Remailer
 	xref           map[string]string // A cross-reference of shortnames to addresses
+	known          map[string]bool   // Every address listed in pubring.mix, expired and held included
 	stats          bool              // Have current reliability stats been imported?
 	advertised     string            // The keyid a local server is currently advertising
 	keysImported   time.Time         // Timestamp on most recently read pubring.mix file
@@ -55,6 +56,7 @@ func NewPubring(pubfile, statfile string) *Pubring {
 		useExpired:  false,
 		pub:         make(map[string]Remailer),
 		xref:        make(map[string]string),
+		known:       make(map[string]bool),
 		stats:       false,
 	}
 }
@@ -177,6 +179,15 @@ func (p Pubring) KeyList() (addresses []string) {
 func (p Pubring) Put(r Remailer) {
 	p.pub[r.Address] = r
 	p.xref[r.name] = r.Address
+}
+
+// Known reports whether addr is listed in the public keyring, even if its
+// key has expired or is held by key pinning.
+func (p Pubring) Known(addr string) bool {
+	if _, ok := p.pub[addr]; ok {
+		return true
+	}
+	return p.known[addr]
 }
 
 // Get returns a remailer's public info when requested by name or address
@@ -422,9 +433,25 @@ func (p *Pubring) ImportPubring() (err error) {
 	if err != nil {
 		return
 	}
-	rems, err := readPubring(f, time.Now(), p.useExpired, stderrWarn)
+	now := time.Now()
+	all, err := readPubring(f, now, true, stderrWarn)
 	if err != nil {
 		return
+	}
+	known := make(map[string]bool)
+	var rems []Remailer
+	for _, r := range all {
+		known[r.Address] = true
+		if _, untilNextMidnight := midnights(r.until); !p.useExpired && now.After(untilNextMidnight) {
+			stderrWarn(
+				"Key expired: Name=%s, Key=%s, Date=%s",
+				r.name,
+				hex.EncodeToString(r.Keyid),
+				r.until.UTC().Format(date_format),
+			)
+			continue
+		}
+		rems = append(rems, r)
 	}
 	// MergePingers decides ambiguous names and addresses by the pingers'
 	// votes; within one keyring there's nothing to decide by.
@@ -442,7 +469,7 @@ func (p *Pubring) ImportPubring() (err error) {
 				fetched = t
 			}
 		}
-		rems, p.held, p.pinEvents = pins.check(rems, p.pinMode, time.Now(), fetched)
+		rems, p.held, p.pinEvents = pins.check(rems, p.pinMode, now, fetched)
 		if err := pins.Save(); err != nil {
 			p.pinEvents = append(p.pinEvents, PinEvent{Warn: true, Msg: fmt.Sprintf("Saving key pins: %s", err)})
 		}
@@ -450,6 +477,7 @@ func (p *Pubring) ImportPubring() (err error) {
 	// Replace the keys, so keys that left the file are dropped.
 	p.pub = make(map[string]Remailer)
 	p.xref = make(map[string]string)
+	p.known = known
 	for _, rem := range rems {
 		p.Put(rem)
 	}

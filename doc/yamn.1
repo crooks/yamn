@@ -519,7 +519,9 @@ With
 .B "urls.key_pinning: hold"
 (the default), the remailer isn't used while such a change is held: it isn't
 chosen at random, a chain that names it fails, and yamn warns (a remailer
-once a day).  If the keyring still lists the remembered key, that one is
+once a day).  A middle remailer still forwards already-encrypted packets to a
+held or expired next hop listed in the keyring, as forwarding doesn't use its
+key.  If the keyring still lists the remembered key, that one is
 used.  The change is accepted after 24 hours if it was seen again at least
 30 minutes after it first appeared and the remembered key or name hasn't
 come back since: while the real remailer still answers the pingers, they

@@ -492,7 +492,7 @@ func checkNextHop(addr string) error {
 	if !strings.Contains(addr, "@") {
 		return fmt.Errorf("next hop is not an email address: %q", addr)
 	}
-	if _, err := Pubring.Get(addr); err != nil {
+	if !Pubring.Known(addr) {
 		return fmt.Errorf("next hop is not a known remailer: %s", addr)
 	}
 	return nil
