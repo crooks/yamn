@@ -9,6 +9,12 @@ mail:
     password: secret
     # Send everything through the relay, not directly to remailers' MX
     mx_relay: false
+    # Your own address as envelope sender and in the From header: many providers
+    # accept no other. Without these yamn uses mix@nowhere.invalid and
+    # remailer@domain.invalid. The first remailer sees them, the recipient
+    # doesn't.
+    sender: user@example.org
+    outbound_addy: user@example.org
 
 # Optional: cross-check several pingers, so a key is only used once two of
 # them publish it (see urls.pingers in yamn.yml.defaults).

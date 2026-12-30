@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -83,5 +84,15 @@ func TestExampleConfigsParse(t *testing.T) {
 	for _, file := range []string{"../examples/yamn.yml.client", "../examples/yamn.yml.remailer"} {
 		c := (&Flags{}).newConfig()
 		decodeStrict(t, file, c)
+	}
+}
+
+// TestExampleClientSender checks that the client example sets the addresses
+// a mail provider sees, so mail doesn't leave with the .invalid defaults.
+func TestExampleClientSender(t *testing.T) {
+	c := (&Flags{}).newConfig()
+	decodeStrict(t, "../examples/yamn.yml.client", c)
+	if c.Mail.Sender == "" || strings.HasSuffix(c.Mail.OutboundAddy, ".invalid") {
+		t.Errorf("sender %q, outbound_addy %q: want the user's own address", c.Mail.Sender, c.Mail.OutboundAddy)
 	}
 }
