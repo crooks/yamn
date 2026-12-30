@@ -300,9 +300,13 @@ func sendReplyFile(filename string) {
 	}
 }
 
+// poolLockWait is how long a flush waits for another process that sends from
+// the pool.  Tests shorten it.
+var poolLockWait = time.Minute
+
 // poolOutboundSend flushes the outbound pool.  This should only be performed
 // on clients, where all messages should be sent instantly after creation.
-func poolOutboundSend() {
+func poolOutboundSend() (err error) {
 	if cfg.Remailer.Daemon || flag.Daemon {
 		// Flushing the pool would undo the daemon's mixing.
 		log.Warn("Not flushing the pool: this is a daemon's configuration " +
@@ -310,8 +314,14 @@ func poolOutboundSend() {
 		return
 	}
 	unlock, err := lockPool()
+	// Two clients can be sending at the same time, and the first may have read
+	// the list of files before the second one's message came in.
+	for end := time.Now().Add(poolLockWait); errors.Is(err, errPoolLocked) && time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond)
+		unlock, err = lockPool()
+	}
 	if err != nil {
-		log.Warnf("Not flushing the pool: %s", err)
+		log.Warnf("Not flushing the pool, its mails wait for the next --send: %s", err)
 		return
 	}
 	defer unlock()
@@ -333,6 +343,7 @@ func poolOutboundSend() {
 	}
 	replies, _ := readDir(cfg.Files.Pooldir, "r")
 	sendPoolFiles(append(filenames, replies...), 0)
+	return
 }
 
 // clientMaxAge is how many days a client's packets can wait for --send.

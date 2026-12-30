@@ -138,6 +138,27 @@ func TestHasRecipient(t *testing.T) {
 	}
 }
 
+// TestClientEmptyRecipient checks that a recipient argument that is empty, as
+// from a script with a variable that isn't set, is refused: the message would
+// go to the address in its own To header.
+func TestClientEmptyRecipient(t *testing.T) {
+	if dir := os.Getenv("YAMN_EXIT_CHILD"); dir != "" {
+		_, exit := setupRoundTrip(t)
+		cfg.Urls.Fetch = false
+		cfg.Files.Pooldir = dir
+		flag.Chain = exit.address
+		flag.Copies = 1
+		clientExitMessage(t, "To: alice@example.invalid\n\nHello\n")
+		flag.Args = []string{"", flag.Args[0]}
+		mixprep()
+		os.Exit(0)
+	}
+	out, pooled, err := clientExitChild(t, "TestClientEmptyRecipient")
+	if err == nil || pooled != 0 || !strings.Contains(out, "recipient is empty") {
+		t.Errorf("want exit status 1 and nothing pooled, got %v, %d pooled\n%s", err, pooled, out)
+	}
+}
+
 // TestClientTooManyArgs checks that a third argument is an error instead
 // of being ignored.
 func TestClientTooManyArgs(t *testing.T) {

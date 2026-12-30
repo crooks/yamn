@@ -269,8 +269,16 @@ func ParseFlags() *Flags {
 	flag.StringVar(&f.Chain, "chain", "", "Remailer chain")
 	flag.StringVar(&f.Chain, "l", "", "Remailer chain")
 	// Recipient address
-	flag.StringVar(&f.To, "to", "", "Recipient email address")
-	flag.StringVar(&f.To, "t", "", "Recipient email address")
+	to := func(addy string) error {
+		if addy == "" {
+			// From a script, say.  The message can name others.
+			return errors.New("it's empty")
+		}
+		f.To = addy
+		return nil
+	}
+	flag.Func("to", "Recipient email `address`", to)
+	flag.Func("t", "Recipient email `address`", to)
 	// Subject header
 	flag.StringVar(&f.Subject, "subject", "", "Subject header")
 	flag.StringVar(&f.Subject, "s", "", "Subject header")

@@ -173,7 +173,11 @@ func mixprep() {
 		plain = readMessageFile(flag.Args[0])
 	} else if len(flag.Args) == 2 {
 		// Two args should be recipient and filename
-		flag.To = flag.Args[0]
+		if flag.To = flag.Args[0]; flag.To == "" {
+			// From a script, say.  The message can name others.
+			fmt.Fprintln(os.Stderr, "The recipient is empty")
+			os.Exit(1)
+		}
 		plain = readMessageFile(flag.Args[1])
 	} else {
 		fmt.Fprintf(os.Stderr, "Too many arguments: %q (expected [recipient] [filename])\n", flag.Args)

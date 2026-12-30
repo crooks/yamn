@@ -200,9 +200,10 @@ Flush the outbound pool.  Useful for client mode and remailer testing but
 should not be used on an in-production remailer.  Only one process sends from
 a pool at a time (it locks
 .IR pooldir /.lock);
-while a remailer started with
+while another client is sending, or a remailer started with
 .BR --daemon
-runs, or another process is sending, nothing is flushed.
+runs, yamn waits up to a minute and then gives up: a client with exit status 1,
+a remailer with a warning.
 With
 .B "remailer.daemon: true"
 in the config yamn only warns and leaves the pool to the daemon, as flushing it
@@ -262,7 +263,13 @@ built only gives a warning.
 A client also exits with 1 when
 .B -S
 deleted mails from the pool because they were too old or a server refused them
-for good.  Mails that wait for another try only give a warning.
+for good, or sent nothing because another process was sending.  That one may have
+sent the message, too;
+.B -S
+alone sends what is still in the pool.  Mails that wait for another try only give a warning.  A wrong
+option, an empty
+.B --to
+too, gives 2.
 .PP
 With
 .BR -R / --read-mail ,

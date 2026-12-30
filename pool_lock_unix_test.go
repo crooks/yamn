@@ -24,6 +24,13 @@ func holdPoolLock(t *testing.T) func() {
 	return func() { f.Close() }
 }
 
+// shortLockWait sets how long a flush waits for the lock.
+func shortLockWait(t *testing.T, d time.Duration) {
+	old := poolLockWait
+	poolLockWait = d
+	t.Cleanup(func() { poolLockWait = old })
+}
+
 // setupPoolLockTest gives the test a pool with one message and a fake SMTP
 // relay.
 func setupPoolLockTest(t *testing.T) (server *fakeSMTP, file string) {
@@ -42,15 +49,22 @@ func setupPoolLockTest(t *testing.T) (server *fakeSMTP, file string) {
 func TestPoolFlushLocked(t *testing.T) {
 	server, file := setupPoolLockTest(t)
 	release := holdPoolLock(t)
-	poolOutboundSend()
+	shortLockWait(t, 0)
+	if err := poolOutboundSend(); err == nil {
+		t.Error("no error for the client's exit status")
+	}
 	if _, _, delivered := server.result(); delivered {
 		t.Fatal("the pool was sent while another process held the lock")
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatalf("the pool file should be kept: %s", err)
 	}
-	release()
-	poolOutboundSend()
+	// Another client that is done soon.
+	shortLockWait(t, time.Minute)
+	time.AfterFunc(300*time.Millisecond, release)
+	if err := poolOutboundSend(); err != nil {
+		t.Error(err)
+	}
 	if _, _, delivered := server.result(); !delivered {
 		t.Fatal("the pool should be sent once the lock is free")
 	}
@@ -99,6 +113,7 @@ func TestPoolFlushBesideDaemon(t *testing.T) {
 			break
 		}
 	}
+	shortLockWait(t, 0)
 	poolOutboundSend()
 	cancel()
 	<-done

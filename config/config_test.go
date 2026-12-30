@@ -24,6 +24,16 @@ func TestFlags(t *testing.T) {
 	if f.Copies != expectedCopies {
 		t.Errorf("Expected Copies to contain \"%v\" but got \"%v\".", expectedCopies, f.Copies)
 	}
+	// An empty recipient isn't the same as none.
+	for _, name := range []string{"to", "t"} {
+		f.To = ""
+		if err := flag.Set(name, ""); err == nil {
+			t.Errorf("no error for an empty -%s", name)
+		}
+		if err := flag.Set(name, "bob@example.invalid"); err != nil || f.To != "bob@example.invalid" {
+			t.Errorf("-%s: recipient %q, error %v", name, f.To, err)
+		}
+	}
 }
 
 func TestConfig(t *testing.T) {
