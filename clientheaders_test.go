@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net/mail"
 	"os"
 	"path/filepath"
@@ -105,6 +106,32 @@ func sendThroughExit(t *testing.T, message string, setFlags func()) (delivered [
 		t.Fatalf("Exit should pool 1 message, got %d", len(files))
 	}
 	return files[0], out.String()
+}
+
+// TestWarnExit checks the warnings about messages that most exits drop.
+func TestWarnExit(t *testing.T) {
+	setupTestConfig(t)
+	out := new(bytes.Buffer)
+	oldOutput := clientOutput
+	clientOutput = out
+	t.Cleanup(func() { clientOutput = oldOutput })
+	eleven := "a@example.invalid"
+	for i := range 10 {
+		eleven += fmt.Sprintf(", b%d@example.invalid", i)
+	}
+	for _, tt := range []struct{ header, exit, want string }{
+		{"Newsgroups: misc.test", "*", "news"},
+		{"Newsgroups: misc.test", "exit", ""},
+		{"Newsgroups: misc.test\nTo: gate@example.invalid", "*", ""},
+		{"To: a@example.invalid\nCc: a@example.invalid", "*", ""},
+		{"Bcc: " + eleven, "exit", "11 recipients"},
+	} {
+		out.Reset()
+		warnExit([]byte(tt.header+"\n\nbody\n"), tt.exit)
+		if got := out.String(); !strings.Contains(got, tt.want) || (got == "") != (tt.want == "") {
+			t.Errorf("%s through %s: %q, want %q", tt.header, tt.exit, got, tt.want)
+		}
+	}
 }
 
 func TestMixprepStripsHeaders(t *testing.T) {

@@ -216,6 +216,7 @@ func mixprep() {
 		log.Error(err)
 		os.Exit(1)
 	}
+	warnExit(plain, inChain[len(inChain)-1])
 	copies := numCopies()
 	var cnum int // Chunk number
 	numc := int(math.Ceil(float64(plainLen) / float64(maxFragLength)))
@@ -327,6 +328,31 @@ func mixprep() {
 	// sent from the pool, and nothing else from this message is.
 	if !flag.NoDummy && !flag.Stdout && Pubring.HaveStats() && crandom.Dice() < 80 {
 		dummy()
+	}
+}
+
+// usualMaxRecipients is how many recipients an exit accepts by default
+// (mail.max_recipients).
+const usualMaxRecipients = 10
+
+// warnExit warns about a message that the exit is likely to drop, as nobody
+// would hear of that.
+func warnExit(plain []byte, exit string) {
+	msg, err := mail.ReadMessage(bytes.NewReader(plain))
+	if err != nil {
+		return
+	}
+	var addys []string
+	for _, k := range []string{"To", "Cc", "Bcc"} {
+		addys = append(addys, headToAddy(msg.Header, k)...)
+	}
+	n := len(uniqueAddresses(addys))
+	if n == 0 && exit == "*" {
+		fmt.Fprintln(clientOutput, "Warning: most exits don't post news and drop the article. "+
+			"Name one that does at the end of the chain, or mail it to a mail2news gateway.")
+	}
+	if n > usualMaxRecipients {
+		fmt.Fprintf(clientOutput, "Warning: the message has %d recipients. Most exits drop one with more than %d.\n", n, usualMaxRecipients)
 	}
 }
 
