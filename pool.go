@@ -111,15 +111,20 @@ const maxRepliesPerBatch = 2
 // from "m<random>" to "d<failures>-<random>".  It's no cover for the others,
 // as its sender may know it from its recipient, and tried with every batch, a
 // few messages to servers that never answer would hold up all mail until they
-// expire.  The next tries follow retryWait, twice and then every four times
-// that after the last one, which is the file's modification time.
-const retryWait = 15 * time.Minute
+// expire.  The next tries follow retryWait, twice and then four times that
+// after the last one, which is the file's modification time, and lateWait
+// after maxFailures: anyone can name servers for an exit to bother.
+const (
+	retryWait   = 15 * time.Minute
+	lateWait    = 4 * time.Hour
+	maxFailures = 9 // counted no further
+)
 
 // putOff renames the pool file after a failed delivery.
 func putOff(filename string) {
 	failures, random := splitPoolName(filename)
 	old := path.Join(cfg.Files.Pooldir, filename)
-	name := path.Join(cfg.Files.Pooldir, fmt.Sprintf("d%d-%s", min(failures+1, 9), random))
+	name := path.Join(cfg.Files.Pooldir, fmt.Sprintf("d%d-%s", min(failures+1, maxFailures), random))
 	now := time.Now()
 	err := os.Rename(old, name)
 	if err == nil {
@@ -131,7 +136,8 @@ func putOff(filename string) {
 }
 
 // splitPoolName splits the name of an outbound pool file into the number of
-// failed deliveries (up to 9) and its random part, which stays the same.
+// failed deliveries (up to maxFailures) and its random part, which stays the
+// same.
 func splitPoolName(filename string) (failures int, random string) {
 	n, rest, ok := strings.Cut(filename, "-")
 	if !ok || !strings.HasPrefix(n, "d") {
@@ -195,6 +201,9 @@ func dueRetries() (due []string) {
 	})
 	for _, f := range files {
 		wait := retryWait << min(max(f.failures-1, 0), 2)
+		if f.failures >= maxFailures {
+			wait = lateWait
+		}
 		// A time in the future is from a clock that was wrong.
 		if age := time.Since(f.last); age >= wait || age < 0 {
 			due = append(due, f.name)

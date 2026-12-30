@@ -108,11 +108,11 @@ func newsArticle(h mail.Header) error {
 	return nil
 }
 
-// newsMessageID derives the Message-ID from the pool file, so that a retry
+// poolMessageID derives the Message-ID from the pool file, so that a retry
 // after a lost reply can't post the article a second time.  The file's first
 // name, whose random part a retry keeps, keeps apart two messages that are
 // otherwise the same.
-func newsMessageID(filename string, content []byte) string {
+func poolMessageID(filename string, content []byte) string {
 	_, random := splitPoolName(filepath.Base(filename))
 	sum := sha256.Sum256(append([]byte("m"+random+"\n"), content...))
 	return fmt.Sprintf("<%x@%s>", sum[:16], mailDomain())
@@ -124,7 +124,7 @@ func postPoolMessage(filename string, content []byte, msg *mail.Message) (delFla
 	if aerr := newsArticle(msg.Header); aerr != nil {
 		return true, safeErrorf("%s: not posting: %w", filename, aerr)
 	}
-	msg.Header["Message-Id"] = []string{newsMessageID(filename, content)}
+	msg.Header["Message-Id"] = []string{poolMessageID(filename, content)}
 	article := assemble(*msg)
 	// The size as sent, with CR LF line ends.
 	size := len(article) + bytes.Count(article, []byte("\n")) - bytes.Count(article, []byte("\r\n"))

@@ -657,6 +657,11 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	// Add some required headers to the message.
 	msg.Header["Date"] = []string{time.Now().UTC().Format(rfc5322date)}
 	msg.Header["Message-Id"] = []string{messageID()}
+	if flag.Remailer {
+		// Each try has the same one, so that a mail2news gateway that gets a
+		// message twice, because its reply was lost, posts it once.
+		msg.Header["Message-Id"] = []string{poolMessageID(filename, stripInternalHeader(content))}
+	}
 	msg.Header["From"] = parseFrom(msg.Header)
 	sendTo := headToAddy(msg.Header, "To")
 	sendTo = append(sendTo, headToAddy(msg.Header, "Cc")...)

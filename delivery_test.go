@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"net"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,5 +195,35 @@ func TestDeliveryFailuresDirectMX(t *testing.T) {
 				t.Error("pool file kept after a 5xx from the recipient's MX")
 			}
 		})
+	}
+}
+
+// TestRetryMessageID checks that an exit's mail has the same Message-ID in
+// every try, also after some recipients got it: a mail2news gateway can get it
+// twice, if its reply was lost, and must not post it twice.
+func TestRetryMessageID(t *testing.T) {
+	server := setupDeliveryTest(t)
+	flag.Remailer = true
+	server.rcptReply = map[string]string{"b@example.invalid": "451 4.7.1 greylisted"}
+	file := filepath.Base(writePoolMessage(t, "To: a@example.invalid, b@example.invalid\n"))
+	sentID := func() string {
+		sendPoolFiles([]string{file}, 0)
+		server.mu.Lock()
+		defer server.mu.Unlock()
+		msg, err := mail.ReadMessage(bytes.NewReader(server.data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		server.data, server.rcptReply = nil, nil
+		return msg.Header.Get("Message-Id")
+	}
+	first := sentID()
+	left := poolFilesNames(t, cfg.Files.Pooldir, "d")
+	if len(left) != 1 {
+		t.Fatalf("%q left in the pool, want the message to b", left)
+	}
+	file = left[0]
+	if second := sentID(); first == "" || second != first {
+		t.Errorf("tried with the Message-IDs %q and %q, want one", first, second)
 	}
 }

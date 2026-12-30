@@ -144,9 +144,10 @@ func TestDeferredMailFlush(t *testing.T) {
 // TestRetryOrder checks that among messages with as many failures the one
 // tried last the longest ago comes first: when there are more than one round
 // can try, always starting with the same ones would leave out the others.
+// After nine failures the next try comes after four hours.
 func TestRetryOrder(t *testing.T) {
 	setupDeferredTest(t)
-	for name, hours := range map[string]int{"d9-a": 2, "d9-b": 4, "d9-c": 3, "d9-d": 0, "d1-e": 1, "d2-f": 5} {
+	for name, hours := range map[string]int{"d9-a": 5, "d9-b": 7, "d9-c": 6, "d9-d": 3, "d8-g": 2, "d1-e": 1, "d2-f": 5} {
 		file := filepath.Join(cfg.Files.Pooldir, name)
 		if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
 			t.Fatal(err)
@@ -156,7 +157,7 @@ func TestRetryOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, want := dueRetries(), []string{"d1-e", "d2-f", "d9-b", "d9-c", "d9-a"}; !slices.Equal(got, want) {
+	if got, want := dueRetries(), []string{"d1-e", "d2-f", "d8-g", "d9-b", "d9-c", "d9-a"}; !slices.Equal(got, want) {
 		t.Errorf("order %q, want %q", got, want)
 	}
 }
