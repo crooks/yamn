@@ -212,7 +212,6 @@ func mixprep() {
 		log.Error(err)
 		os.Exit(1)
 	}
-	var inChainFunc []string
 	copies := numCopies()
 	var cnum int // Chunk number
 	numc := int(math.Ceil(float64(plainLen) / float64(maxFragLength)))
@@ -231,8 +230,13 @@ func mixprep() {
 	// must reach the same exit remailer for the chunks to be reassembled.
 	var exitnode string // Address of exit node (for multiple copy chains)
 	var gotExit bool    // Flag to indicate an exit node has been selected
-	var firstByte int   // First byte of message slice
-	var lastByte int    // Last byte of message slice
+	// Each copy goes to one first hop, whatever the number of chunks.  Chosen
+	// anew for every chunk, a large message would show its sender to many
+	// remailers, and one of them could be working with the exit.  This has the
+	// chain of each copy's first chunk.
+	first := make([][]string, copies)
+	var firstByte int // First byte of message slice
+	var lastByte int  // Last byte of message slice
 	// All chunks and copies are encoded before the first is pooled, so a
 	// failure can't leave a part of the message to be sent.
 	var encoded []encodedMail
@@ -254,9 +258,17 @@ func mixprep() {
 				// previously select exitnode
 				inChain[len(inChain)-1] = exitnode
 			}
+			hops := slices.Clone(inChain)
+			if first[n] != nil {
+				hops[0] = first[n][0]
+			}
 			var chain []string
-			inChainFunc = append(inChain[:0:0], inChain...)
-			chain, err = makeChain(inChainFunc)
+			chain, err = makeChain(hops)
+			if err != nil && first[n] != nil {
+				// With both ends given, the hops drawn between them can leave
+				// none for the last one if there are only a few remailers.
+				chain, err = first[n], nil
+			}
 			if err != nil {
 				log.Error(err)
 				os.Exit(1)
@@ -282,6 +294,9 @@ func mixprep() {
 			}
 			// Retain the entry hop.  We need to mail the message to it.
 			sendTo := chain[0]
+			if first[n] == nil {
+				first[n] = chain
+			}
 			// Report the chain if we're running as a client, at debug
 			// level only: a log file shouldn't show who was mailed how.
 			if flag.Client {

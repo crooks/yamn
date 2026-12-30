@@ -91,7 +91,9 @@ Use the defined chain to route the message through the Yamn network.  Random
 nodes can be selected with asterisks. E.g. --chain="*,*,*".
 A random node is never a remailer used within
 .B stats.distance
-hops of it, including the named ones.
+hops of it, including the named ones.  Each copy's first remailer is chosen
+once for all its chunks, so that a long message doesn't show its sender to
+most of them.
 If multiple copies are specified, all copies must share a common exit remailer.
 A middle remailer as the last hop only forwards single-packet messages to a
 random exit; messages of more than one chunk require an exit remailer (or

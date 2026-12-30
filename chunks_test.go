@@ -179,3 +179,28 @@ func TestMultiChunkRandomExit(t *testing.T) {
 		t.Fatalf("Exit should deliver the original message once, got %d messages", len(delivered))
 	}
 }
+
+// TestLargeMessageFirstHop checks that all chunks of a copy go to the same
+// first hop: with one drawn for each, many remailers would get to see who
+// sends a large message.  A chain that needs every remailer there is must
+// work for all of them.
+func TestLargeMessageFirstHop(t *testing.T) {
+	setupRandomExits(t)
+	cfg.Urls.Fetch = false
+	for _, chain := range []string{"*,*", "*,*,*,*,*"} {
+		cfg.Files.Pooldir = t.TempDir()
+		flag.Chain = chain
+		flag.Copies = 1
+		clientExitMessage(t, "To: alice@example.invalid\n\n"+strings.Repeat("A line of the message.\n", 8000))
+		mixprep()
+		first := make(map[string]int)
+		for _, f := range poolFiles(t, cfg.Files.Pooldir, "m") {
+			_, to, _ := strings.Cut(string(f), "\nTo: ")
+			to, _, _ = strings.Cut(to, "\n")
+			first[to]++
+		}
+		if len(first) != 1 {
+			t.Errorf("%s: first hops %v, want one for all chunks", chain, first)
+		}
+	}
+}
