@@ -269,6 +269,18 @@ func readDestBlock(filename string) (map[string]bool, error) {
 	return list, nil
 }
 
+// onionBase returns the base "<v3>.onion" host for a .onion subdomain, or
+// ("", false) when domain is not a .onion subdomain.  domain must be lower
+// case.
+func onionBase(domain string) (string, bool) {
+	if base, ok := strings.CutSuffix(domain, ".onion"); ok {
+		if i := strings.LastIndexByte(base, '.'); i >= 0 && i+1 < len(base) {
+			return base[i+1:] + ".onion", true
+		}
+	}
+	return "", false
+}
+
 // destBlocked reports whether addy matches the block list: the full address,
 // "@domain" for exactly that domain, or "@*.domain" for any subdomain of it
 // ("@*.example.com" blocks "a.example.com" and "a.b.example.com", but not
@@ -291,10 +303,8 @@ func destBlocked(list map[string]bool, addy string) bool {
 		locals = append(locals, base)
 	}
 	domains := []string{domain}
-	if base, ok := strings.CutSuffix(domain, ".onion"); ok {
-		if i := strings.LastIndexByte(base, '.'); i >= 0 && i+1 < len(base) {
-			domains = append(domains, base[i+1:]+".onion")
-		}
+	if base, ok := onionBase(domain); ok {
+		domains = append(domains, base)
 	}
 	for _, d := range domains {
 		if list["@"+d] {
