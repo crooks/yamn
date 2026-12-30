@@ -789,6 +789,11 @@ func mxSend(payload []byte, sendTo []string) (done []string, err error) {
 				break
 			}
 			lastErr = serr
+			// Some recipients got it, and others were deferred.
+			var pe *pendingError
+			if errors.As(serr, &pe) && !errors.Is(pe.causes, errPermanent) {
+				delivered = true
+			}
 			if errors.Is(serr, errPermanent) || len(left) == 0 {
 				break
 			}

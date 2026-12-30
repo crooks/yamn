@@ -215,6 +215,19 @@ func TestMXBackupFallback(t *testing.T) {
 		}
 	})
 
+	t.Run("4xx at first and 5xx at second", func(t *testing.T) {
+		mx1 := newFakeSMTP(t, nil, false, "")
+		mx1.rcptReply = map[string]string{"b@example.invalid": "451 4.7.1 try later"}
+		mx2 := newFakeSMTP(t, nil, false, "")
+		mx2.rcptReply = map[string]string{"b@example.invalid": "550 5.1.1 no such user"}
+		setup(t, []string{"mx1.example.invalid", "mx2.example.invalid"},
+			map[string]*fakeSMTP{"mx1.example.invalid:25": mx1, "mx2.example.invalid:25": mx2})
+		done, err := mxSend([]byte("Subject: x\n\nbody\n"), []string{"a@example.invalid", "b@example.invalid"})
+		if err != nil || len(done) != 2 {
+			t.Errorf("one delivered, one refused: done %q, %v; want both done and no error", done, err)
+		}
+	})
+
 	t.Run("5xx at first does not ask second", func(t *testing.T) {
 		mx1 := newFakeSMTP(t, nil, false, "")
 		mx1.rcptReply = map[string]string{"a@example.invalid": "550 5.1.1 no such user"}
