@@ -331,10 +331,8 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 				continue
 			}
 			problem := rotationProblem(pin, r, now)
-			if old := s.Held[addr]; old != nil && old.Rejected && old.Name == r.name && old.Keyid == keyid {
-				if problem = old.Reason; problem == "" {
-					problem = "key was rejected"
-				}
+			if h := s.Held[addr]; problem == "" && h != nil && h.Rejected && h.Name == r.name && h.Keyid == keyid {
+				problem = fmt.Sprintf("its new key %s was refused with --pin-reject", keyid)
 			}
 			if problem == "" {
 				note(false, "%s: new key %s replaces %s (expires %s)", r.name, keyid, pin.Keyid, pin.Expires)
