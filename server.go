@@ -35,7 +35,10 @@ func loopServer() (err error) {
 	if err := importPubring(); err != nil {
 		log.Warnf("Importing %s: %s", cfg.Files.Pubring, err)
 	}
-	secret.ImportSecring()
+	if err := secret.ImportSecring(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Errorf("Importing %s: %s", cfg.Files.Secring, err)
+		os.Exit(1)
+	}
 	// Tell the secret keyring some basic info about this remailer
 	secret.SetName(cfg.Remailer.Name)
 	secret.SetAddress(cfg.Remailer.Address)
