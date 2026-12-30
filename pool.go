@@ -145,6 +145,13 @@ func sendReplyFile(filename string) {
 // poolOutboundSend flushes the outbound pool.  This should only be performed
 // on clients, where all messages should be sent instantly after creation.
 func poolOutboundSend() {
+	if cfg.Remailer.Daemon || flag.Daemon {
+		// The daemon holds the pool lock only while it sends a batch.
+		// Flushing the pool in between would undo the mixing.
+		log.Warn("Not flushing the pool: this is a daemon's configuration " +
+			"(remailer.daemon or --daemon), and the daemon sends the pool")
+		return
+	}
 	unlock, err := lockPool()
 	if err != nil {
 		log.Warnf("Not flushing the pool: %s", err)
