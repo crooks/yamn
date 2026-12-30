@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,32 +26,23 @@ import (
 	//"github.com/codahale/blake2"
 )
 
-// Daemon shutdown state.  stopCtx holds the daemon's signal-cancelled
-// context while runAsDaemon is active, and nil otherwise.
-var (
-	stopCtx     atomic.Pointer[context.Context]
-	stopWait    = 15 * time.Second
-	errStopping = safeErrorf("daemon stopping")
-)
+// stopCtx is cancelled when the daemon gets SIGTERM or SIGINT.  Single runs
+// and the client don't handle signals.
+var stopCtx = context.Background()
 
-func daemonCtx() context.Context {
-	if p := stopCtx.Load(); p != nil {
-		return *p
-	}
-	return context.Background()
-}
+// stopWait is how long a stopping daemon waits for the mails being sent.
+const stopWait = 15 * time.Second
 
-func stopping() bool { return daemonCtx().Err() != nil }
+// errStopping keeps the recipients that a stop left undone for the next start.
+var errStopping = safeErrorf("the daemon is stopping")
 
-// waitFor waits up to d for ch to close and reports whether it did.
-func waitFor(d time.Duration, ch <-chan struct{}) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
+func stopping() bool { return stopCtx.Err() != nil }
+
+// rest sleeps for d, or until the daemon has to stop.
+func rest(d time.Duration) {
 	select {
-	case <-ch:
-		return true
-	case <-t.C:
-		return false
+	case <-stopCtx.Done():
+	case <-time.After(d):
 	}
 }
 
@@ -82,15 +72,12 @@ func loopServer() (err error) {
 	// Create some dirs if they don't already exist
 	createDirs()
 
-	// Release signal handling and shutdown state after closing the databases.
-	cleanupStop := func() {}
-	defer func() { cleanupStop() }()
 	// Open the ID log and the chunk DB
 	if err := openDBs(); err != nil {
 		log.Error(err)
 		os.Exit(1)
 	}
-	// Release the databases when the server loop returns.
+	// A single run or a stopped daemon returns: release the databases.
 	defer func() {
 		IDDb.Close()
 		ChunkDb.Close()
@@ -127,24 +114,19 @@ func loopServer() (err error) {
 	runAsDaemon := cfg.Remailer.Daemon || flag.Daemon
 
 	// Actually start the server loop
-	var poolDone chan struct{}
+	poolDone := make(chan struct{})
 	if runAsDaemon {
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-		old := stopCtx.Swap(&ctx)
+		var release context.CancelFunc
+		stopCtx, release = signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		go func() {
-			<-ctx.Done()
-			stop() // restore default handling so a second signal exits at once
+			<-stopCtx.Done()
+			release() // a second signal ends yamn at once
 		}()
-		cleanupStop = func() {
-			stop()
-			stopCtx.Store(old)
-		}
 		log.Infof("Starting YAMN server: %s", cfg.Remailer.Name)
 		log.Infof("Detaching Pool processing")
-		poolDone = make(chan struct{})
 		go func() {
-			defer close(poolDone)
 			serverPoolOutboundSend()
+			close(poolDone)
 		}()
 	} else {
 		log.Infof("Performing routine remailer functions for: %s",
@@ -156,9 +138,7 @@ func loopServer() (err error) {
 		if dbFailed {
 			if err := reopenDBs(); err != nil {
 				log.Errorf("%s. Trying again in a minute.", err)
-				if waitFor(60*time.Second, daemonCtx().Done()) {
-					break
-				}
+				rest(60 * time.Second)
 				continue
 			}
 			log.Info("Opened the ID log and the chunk database again after a write error")
@@ -241,14 +221,14 @@ func loopServer() (err error) {
 		}
 
 		// And rest a while
-		if waitFor(60*time.Second, daemonCtx().Done()) {
-			break
-		}
+		rest(60 * time.Second)
 	} // End of server loop
-	if poolDone != nil {
-		log.Info("Stopping on signal")
-		if !waitFor(stopWait, poolDone) {
-			log.Warnf("Timed out after %s waiting for active pool sends; exiting", stopWait)
+	if runAsDaemon {
+		log.Info("Stopping: finishing the mails being sent")
+		select {
+		case <-poolDone:
+		case <-time.After(stopWait):
+			log.Warnf("Some mails were still being sent after %s; they stay in the pool", stopWait)
 		}
 	}
 	return

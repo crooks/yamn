@@ -191,7 +191,12 @@ start() {
 
 stop() {
 	for d in yamn www mx; do halt $d; done
-	sleep 1
+	# yamn first finishes the mails it's sending, for up to 15 seconds.
+	i=0
+	while [ "$i" -lt 17 ] && [ -n "$(strays)" ]; do
+		sleep 1
+		i=$((i + 1))
+	done
 	p=$(strays)
 	if [ -n "$p" ]; then
 		echo "stopping strays: $(echo $p)"

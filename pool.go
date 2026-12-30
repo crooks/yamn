@@ -37,9 +37,7 @@ func serverPoolOutboundSend() {
 	sleepFor := time.Duration(cfg.Pool.Loop) * time.Second
 	for !stopping() {
 		sendPoolBatch()
-		if waitFor(sleepFor, daemonCtx().Done()) {
-			return
-		}
+		rest(sleepFor)
 	}
 }
 
@@ -85,20 +83,13 @@ const poolWorkers = 4
 // replies, the others outbound messages.
 func sendPoolFiles(filenames []string) {
 	sem := make(chan struct{}, poolWorkers)
-	stop := daemonCtx().Done()
 	var wg sync.WaitGroup
 	for _, filename := range filenames {
-		if stopping() {
-			break
-		}
 		select {
 		case sem <- struct{}{}:
-		case <-stop:
-			wg.Wait()
-			return
+		case <-stopCtx.Done():
 		}
 		if stopping() {
-			<-sem
 			break
 		}
 		wg.Add(1)
@@ -312,9 +303,6 @@ func readMaildirEntry(dir maildir.Dir, key string) (head mail.Header, msg []byte
 
 // processMail reads the Remailer's Maildir and processes the content
 func processMail(secret *keymgr.Secring) (err error) {
-	if stopping() {
-		return nil
-	}
 	dir := maildir.Dir(cfg.Files.Maildir)
 	// Move new mail to cur, then read everything in cur.  If Unseen fails
 	// part way, the messages it already moved are still in cur; they'd
@@ -477,9 +465,6 @@ func logDecodeError(err error, logf func(...interface{})) {
 
 // processInpool is similar to processMail but reads the Inbound Pool
 func processInpool(prefix string, secret *keymgr.Secring) {
-	if stopping() {
-		return
-	}
 	poolFiles, err := readDir(cfg.Files.Pooldir, prefix)
 	if err != nil {
 		log.Warnf("Unable to access inbound pool: %s", err)

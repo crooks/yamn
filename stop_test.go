@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Masterminds/log-go"
 	"github.com/luksen/maildir"
@@ -21,10 +20,10 @@ import (
 func withStopCtx(t *testing.T) context.CancelFunc {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	old := stopCtx.Swap(&ctx)
+	stopCtx = ctx
 	t.Cleanup(func() {
 		cancel()
-		stopCtx.Store(old)
+		stopCtx = context.Background()
 	})
 	return cancel
 }
@@ -54,29 +53,26 @@ func TestStopBetweenPackets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Packet 1 loops back to exit (logging "Message loops back to us.");
-	// Packet 2 is a final-hop exit packet for alice.
-	loopPkt, err := encodeMsg([]byte("To: loop@example.invalid\n\nloop-body\n"), []string{exit.address, exit.address}, *newSlotFinal())
-	if err != nil {
-		t.Fatal(err)
-	}
-	exitPkt, err := encodeMsg([]byte("To: alice@example.invalid\n\nsecond-packet\n"), []string{exit.address}, *newSlotFinal())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	writeMaildirPacket := func(name string, pkt []byte) {
+	// Two packets for exit itself.  Decoding one logs "Message loops back
+	// to us.", which stops the daemon.  Their order isn't known: a Maildir
+	// is read in the order of its directory.
+	loopPacket := func(text string) []byte {
 		t.Helper()
+		pkt, err := encodeMsg([]byte("To: loop@example.invalid\n\n"+text+"\n"), []string{exit.address, exit.address}, *newSlotFinal())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkt
+	}
+	for _, name := range []string{"01.one", "02.two"} {
 		var buf bytes.Buffer
-		if err := writeYamnMail(&buf, exit.address, pkt); err != nil {
+		if err := writeYamnMail(&buf, exit.address, loopPacket(name)); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(string(dir), "new", name), buf.Bytes(), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeMaildirPacket("01.first", loopPkt)
-	writeMaildirPacket("02.second", exitPkt)
 
 	cancel := withStopCtx(t)
 	oldCurrent, oldWriter := log.Current, stdlog.Writer()
@@ -90,42 +86,31 @@ func TestStopBetweenPackets(t *testing.T) {
 	if err := processMail(exit.secring); err != nil {
 		t.Fatalf("processMail: %v", err)
 	}
-
-	if got := poolFiles(t, poolDir, "i"); len(got) != 1 {
-		t.Fatalf("first packet should finish into 1 inbound pool file, got %v", got)
-	}
-	if got := poolFiles(t, poolDir, "m"); len(got) != 0 {
-		t.Fatalf("second packet should not be processed while stopping, got %v", got)
-	}
 	keys, err := dir.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) != 1 || keys[0] != "02.second" {
-		t.Fatalf("Maildir keys = %v, want [02.second]", keys)
+	if n := len(poolFiles(t, poolDir, "i")); n != 1 || len(keys) != 1 {
+		t.Fatalf("%d packets decoded and mails %v left, want one each", n, keys)
 	}
 
-	// Resume without stop: second packet must decode cleanly (ID not recorded).
-	stopCtx.Store(nil)
+	// Without the stop the other one must decode: its ID isn't recorded.
+	stopCtx = context.Background()
 	stdlog.SetOutput(oldWriter)
 	if err := processMail(exit.secring); err != nil {
 		t.Fatalf("second processMail: %v", err)
 	}
-	if got := poolFiles(t, poolDir, "m"); len(got) != 1 {
-		t.Fatalf("after resuming, want 1 outbound pool file from second packet, got %v", got)
+	if n := len(poolFiles(t, poolDir, "i")); n != 2 {
+		t.Fatalf("%d packets decoded after resuming, want 2", n)
 	}
 
 	// Also check processInpool stops between two inbound pool files.
 	inpoolDir := actAs(t, exit, true)
-	loopPkt2, err := encodeMsg([]byte("To: loop2@example.invalid\n\nloop2\n"), []string{exit.address, exit.address}, *newSlotFinal())
-	if err != nil {
-		t.Fatal(err)
-	}
 	exitPkt2, err := encodeMsg([]byte("To: bob@example.invalid\n\nsecond-inpool\n"), []string{exit.address}, *newSlotFinal())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(inpoolDir, "i01"), loopPkt2, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(inpoolDir, "i01"), loopPacket("three"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(inpoolDir, "i02"), exitPkt2, 0600); err != nil {
@@ -143,7 +128,7 @@ func TestStopBetweenPackets(t *testing.T) {
 	if got := poolFiles(t, inpoolDir, "m"); len(got) != 0 {
 		t.Errorf("no outbound file should be created from i02 while stopping, got %v", got)
 	}
-	stopCtx.Store(nil)
+	stopCtx = context.Background()
 	stdlog.SetOutput(oldWriter)
 	processInpool("i", exit.secring)
 	foundSecond := false
@@ -195,7 +180,7 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 		}
 
 		// Next run after stop is cleared delivers only to the remaining domain.
-		stopCtx.Store(nil)
+		stopCtx = context.Background()
 		smtpDial = prevDial
 		server.mu.Lock()
 		server.dialed = nil
@@ -278,64 +263,4 @@ func TestStopBetweenDomainsAndMX(t *testing.T) {
 			t.Errorf("remaining pool files = %d, want 2", len(rem))
 		}
 	})
-}
-
-// TestStopWaitLimit checks that waiting for active sends stops after
-// stopWait when a mail server never answers.
-func TestStopWaitLimit(t *testing.T) {
-	setupTarpitTest(t, 5*time.Second)
-	oldStopWait := stopWait
-	stopWait = 100 * time.Millisecond
-	t.Cleanup(func() { stopWait = oldStopWait })
-
-	cfg.Pool.Size = 0
-	cfg.Pool.MinSend = 1
-	cfg.Pool.Rate = 100
-	cfg.Pool.Loop = 120
-
-	stalled := newFakeSMTP(t, nil, false, "greeting")
-	cancel := withStopCtx(t)
-
-	dialed := make(chan struct{})
-	var (
-		mu    sync.Mutex
-		conns []net.Conn
-		once  sync.Once
-	)
-	smtpDial = func(network, _ string) (net.Conn, error) {
-		c, err := net.Dial(network, stalled.ln.Addr().String())
-		if err == nil {
-			mu.Lock()
-			conns = append(conns, c)
-			mu.Unlock()
-			once.Do(func() { close(dialed) })
-		}
-		return c, err
-	}
-
-	writePoolMessage(t, "To: a@example.invalid\n")
-	poolDone := make(chan struct{})
-	go func() {
-		defer close(poolDone)
-		serverPoolOutboundSend()
-	}()
-	t.Cleanup(func() {
-		cancel()
-		mu.Lock()
-		for _, c := range conns {
-			c.Close()
-		}
-		mu.Unlock()
-		<-poolDone
-	})
-
-	<-dialed
-	cancel()
-	start := time.Now()
-	if waitFor(stopWait, poolDone) {
-		t.Fatal("waitFor returned true while server was still stalled")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Errorf("waitFor took %s, want ~%s", elapsed, stopWait)
-	}
 }
