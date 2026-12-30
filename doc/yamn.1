@@ -323,6 +323,33 @@ deliveries to finish, closes its databases and exits with 0.  Unsent mail
 stays in the pool, with recipients already delivered to noted.  A second
 signal stops it immediately.  Single runs and the client keep the default
 signal handling.
+.SS Backups and moving
+A remailer's keys
+.RI ( secring.mix ),
+its list of processed packets
+.RI ( idlog )
+and its pool belong together.  When you move a remailer, stop it first and take
+its whole directory along.
+.PP
+Don't bring back
+.I idlog
+or
+.I pool
+from a backup, nor delete
+.IR idlog .
+Without its last entries, packets of the last
+.B remailer.max_age
+days (14) go through a second time, and whoever kept a copy of one can send it
+again and see where it goes.  An old pool sends its messages again.  If the list
+is lost or damaged, the only remedy is new keys: move
+.I secring.mix
+and
+.I key.txt
+away together with
+.IR idlog ,
+and yamn makes new ones at its next start.  Mail that is still on its way with an
+old key is lost then, and until the pingers have the new key, a day or so, the
+remailer gets none.
 .SH CONFIGURATION
 yamn reads a YAML configuration file.  It uses the first one it finds of:
 .IP 1. 4

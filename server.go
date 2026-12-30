@@ -24,6 +24,7 @@ import (
 	"github.com/crooks/yamn/keymgr"
 	"github.com/crooks/yamn/quickmail"
 	//"github.com/codahale/blake2"
+	dberrors "github.com/syndtr/goleveldb/leveldb/errors"
 )
 
 // stopCtx is cancelled when the daemon gets SIGTERM or SIGINT.  Single runs
@@ -70,6 +71,7 @@ func loopServer() (err error) {
 	// Check what the pingers publish for this remailer.
 	checkPublishedKeys(secret, time.Now())
 	// Create some dirs if they don't already exist
+	warnIDLogGone(secret)
 	createDirs()
 	// Delete old rejected mail and outbound messages, before the databases
 	// are opened: on a full disk that fails.
@@ -260,7 +262,11 @@ func openDBs() error {
 	log.Tracef("Opening ID Log: %s", cfg.Files.IDlog)
 	id, err := idlog.NewIDLog(cfg.Files.IDlog, replayLogDays())
 	if err != nil {
-		return errors.New(dbOpenError("ID log", cfg.Files.IDlog, err))
+		msg := dbOpenError("ID log", cfg.Files.IDlog, err)
+		if dberrors.IsCorrupted(err) {
+			msg += ". Don't just delete it. " + idLogAdvice()
+		}
+		return errors.New(msg)
 	}
 	log.Tracef("Opening the Chunk DB: %s", cfg.Files.ChunkDB)
 	chunk, err := OpenChunk(cfg.Files.ChunkDB)
@@ -482,6 +488,20 @@ func dbOpenError(what, file string, err error) string {
 		return fmt.Sprintf("%s %s is locked by another process: is another yamn remailer running with these files? (%v)", what, file, err)
 	}
 	return fmt.Sprintf("Can't open the %s %s: %v", what, file, err)
+}
+
+// warnIDLogGone warns if there are keys, but no ID log yet: it was deleted or
+// didn't come along to a new machine.
+func warnIDLogGone(secret *keymgr.Secring) {
+	if _, err := os.Stat(filepath.Join(cfg.Files.IDlog, "CURRENT")); secret.Count() > 0 && errors.Is(err, os.ErrNotExist) {
+		log.Warnf("There is no ID log in %s, but this remailer isn't new. %s", cfg.Files.IDlog, idLogAdvice())
+	}
+}
+
+// idLogAdvice says what a lost ID log means.
+func idLogAdvice() string {
+	return fmt.Sprintf("Without the old ID log, anyone who has a copy of a packet from the last %d days "+
+		"can send it through again and see where it goes: see \"Backups and moving\" in yamn(1).", cfg.Remailer.MaxAge)
 }
 
 func createDirs() {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,6 +53,39 @@ func TestDBLocked(t *testing.T) {
 	// Another error is reported as it is.
 	if msg := dbOpenError("ID log", "x", errTest); strings.Contains(msg, "another") || !strings.Contains(msg, "test error") {
 		t.Errorf("other error: %q", msg)
+	}
+}
+
+// TestIDLogGone checks that a remailer that has keys but no ID log says what
+// that means, and a new one doesn't; and that a damaged one isn't to be deleted.
+func TestIDLogGone(t *testing.T) {
+	setupTestConfig(t)
+	cfg.Files.IDlog = filepath.Join(t.TempDir(), "idlog")
+	cfg.Files.ChunkDB = filepath.Join(t.TempDir(), "chunkdb")
+	logged := captureLog(t)
+	secret := newTestSecring()
+	warnIDLogGone(secret)
+	if logged.String() != "" {
+		t.Errorf("a new remailer logs %q", logged)
+	}
+	pub, sec := eccGenerate()
+	secret.Insert(pub, sec)
+	warnIDLogGone(secret)
+	const advice = "Backups and moving"
+	if !strings.Contains(logged.String(), advice) {
+		t.Errorf("no warning: %q", logged)
+	}
+	openTestIDLog(t, cfg.Files.IDlog, 14).Close()
+	logged.Reset()
+	warnIDLogGone(secret)
+	if logged.String() != "" {
+		t.Errorf("a warning with an ID log: %q", logged)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.Files.IDlog, "CURRENT"), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := openDBs(); err == nil || !strings.Contains(err.Error(), advice) {
+		t.Errorf("damaged ID log: %v", err)
 	}
 }
 
