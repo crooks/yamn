@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	stdflag "flag"
@@ -48,6 +49,59 @@ func TestMainChild(t *testing.T) {
 	os.Exit(0)
 }
 
+// TestMessageWithoutMail checks that a message given without --mail isn't
+// ignored in silence.
+func TestMessageWithoutMail(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "pool"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "yamn.yml"), []byte("urls:\n  fetch: false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"--send"}, 0},
+		{[]string{"--send", "msg.txt"}, 2},
+		{[]string{"--dummy", "--chain", "a,b", "--nodummy"}, 0},
+		{[]string{"--send", "--to", "a@example.invalid"}, 2},
+		{[]string{"--send", "--chain", "*,*"}, 2},
+	} {
+		if out, status := runMain(t, dir, "", append([]string{"--dir", dir}, tt.args...)...); status != tt.want {
+			t.Errorf("%q: exit status %d, want %d\n%s", tt.args, status, tt.want, out)
+		}
+	}
+}
+
+// TestImportDamagedSend checks that one damaged mail doesn't keep the others
+// that were imported with it from being sent.
+func TestImportDamagedSend(t *testing.T) {
+	dir := t.TempDir()
+	config := "mail:\n  outfile: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "yamn.yml"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	setupTestConfig(t)
+	var good, mbox bytes.Buffer
+	if err := writeYamnMail(&good, "mix@example.invalid", make([]byte, messageBytes)); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range [][]byte{[]byte("To: mix@example.invalid\n\nnothing\n"), good.Bytes()} {
+		if err := writeMbox(&mbox, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, status := runMain(t, dir, mbox.String(), "--dir", dir, "--import", "--send")
+	if status != 1 || !strings.Contains(out, "Imported 1 mails") {
+		t.Errorf("exit status %d, want 1 and one mail imported\n%s", status, out)
+	}
+	cfg.Files.Pooldir = filepath.Join(dir, "pool")
+	if m, sent := poolFiles(t, cfg.Files.Pooldir, "m"), poolFiles(t, cfg.Files.Pooldir, "outfile-"); len(m) != 0 || len(sent) != 1 {
+		t.Errorf("%d mails in the pool and %d sent, want 0 and 1\n%s", len(m), len(sent), out)
+	}
+}
 // TestReadMailStartFailed checks that -R has the MTA keep the mail, and not
 // return it, while yamn can't start.
 func TestReadMailStartFailed(t *testing.T) {

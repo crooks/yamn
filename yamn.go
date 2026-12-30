@@ -119,10 +119,18 @@ func main() {
 		log.Warn(w)
 	}
 
+	if !flag.Client && !flag.Remailer && !flag.Stdin &&
+		(len(flag.Args) > 0 || flag.To != "" || flag.Subject != "" || flag.Chain != "" && !flag.Dummy) {
+		// The message would be ignored, and with --send nobody would notice.
+		fmt.Fprintln(os.Stderr, "A message file, recipient, subject or chain needs --mail")
+		os.Exit(2)
+	}
+
 	// Setup complete, time to do some work
 	if pinCommandRequested() {
 		exitOnPinCommand()
 	}
+	notImported := 0
 	if flag.Client {
 		mixprep()
 	} else if flag.Import {
@@ -135,9 +143,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Not imported: %s\n", err)
 		}
 		fmt.Fprintf(os.Stderr, "Imported %d mails into the pool\n", imported)
-		if len(errs) > 0 {
-			os.Exit(1)
-		}
+		notImported = len(errs)
 	} else if flag.Stdin {
 		stdin, err := readIncoming(os.Stdin)
 		if err != nil {
@@ -181,6 +187,9 @@ func main() {
 		if (err != nil || n > 0) && !flag.Remailer {
 			os.Exit(1)
 		}
+	}
+	if notImported > 0 {
+		os.Exit(1)
 	}
 }
 

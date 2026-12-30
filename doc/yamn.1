@@ -228,7 +228,7 @@ Read encrypted mails from STDIN, as written by
 and store them in the Pool, to be sent with
 .BR -S .
 STDIN may hold an mbox or a single mail.  Each mail must carry a valid yamn
-packet; others are reported and skipped.  This allows encrypting a message on
+packet; others are reported and skipped, and yamn exits with 1 in the end.  This allows encrypting a message on
 one machine and sending it from another, which never sees the plaintext:
 .B "yamn -m --stdout < msg > out.mbox"
 on the first,
@@ -270,7 +270,11 @@ sent the message, too;
 alone sends what is still in the pool.  Mails that wait for another try only give a warning.  A wrong
 option, an empty
 .B --to
-too, gives 2.
+too, gives 2, and so does a message file, recipient, subject or chain that
+belongs to no message, as
+.B --mail
+is missing (a chain can also be for
+.BR --dummy ).
 .PP
 With
 .BR -R / --read-mail ,
