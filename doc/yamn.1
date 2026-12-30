@@ -93,6 +93,10 @@ A random node is never a remailer used within
 .B stats.distance
 hops of it, including the named ones.
 If multiple copies are specified, all copies must share a common exit remailer.
+A middle remailer as the last hop only forwards single-packet messages to a
+random exit; messages of more than one chunk require an exit remailer (or
+.BR * )
+as the last hop.
 .TP
 .B "-m, --mail"
 Operate in client mode and inject a plain-text message into the Yamn pool.

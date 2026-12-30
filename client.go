@@ -255,6 +255,16 @@ func mixprep() {
 			//fmt.Println(chain)
 			if !gotExit {
 				exitnode = chain[len(chain)-1]
+				if numc > 1 {
+					if rem, rerr := Pubring.Get(exitnode); rerr == nil && rem.Middle() {
+						fmt.Fprintf(
+							os.Stderr,
+							"Message needs %d chunks, but %s is a middle remailer (only single-packet messages can end at a middle remailer)\n",
+							numc, inChain[len(inChain)-1],
+						)
+						os.Exit(1)
+					}
+				}
 				gotExit = true
 			}
 			// Retain the entry hop.  We need to mail the message to it.

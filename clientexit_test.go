@@ -188,3 +188,34 @@ func TestClientChainWithSpaces(t *testing.T) {
 		t.Errorf("Chain with a space: %d packets pooled, want 1", n)
 	}
 }
+
+// TestClientNamedMiddleMultiChunk checks that a multi-chunk message whose
+// last hop is a named middle remailer is refused before anything is pooled,
+// while a single-chunk message to the same middle remailer is still pooled.
+func TestClientNamedMiddleMultiChunk(t *testing.T) {
+	if dir := os.Getenv("YAMN_EXIT_CHILD"); dir != "" {
+		middle, _ := setupRandomExits(t)
+		cfg.Urls.Fetch = false
+		cfg.Files.Pooldir = dir
+		flag.Chain = middle.name
+		flag.Copies = 1
+		clientExitMessage(t, "To: alice@example.invalid\n\n"+strings.Repeat("x", maxFragLength))
+		mixprep()
+		os.Exit(0)
+	}
+	out, pooled, err := clientExitChild(t, "TestClientNamedMiddleMultiChunk")
+	if err == nil || pooled != 0 || !strings.Contains(out, "middle") {
+		t.Errorf("Multi-chunk to named middle: want exit status 1, nothing pooled and hop named, got %v, %d pooled\n%s", err, pooled, out)
+	}
+
+	middle, _ := setupRandomExits(t)
+	cfg.Urls.Fetch = false
+	cfg.Files.Pooldir = t.TempDir()
+	flag.Chain = middle.name
+	flag.Copies = 1
+	clientExitMessage(t, "To: alice@example.invalid\n\nshort\n")
+	mixprep()
+	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
+		t.Errorf("Single chunk to named middle: %d packets pooled, want 1", n)
+	}
+}
