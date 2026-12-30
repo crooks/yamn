@@ -5,6 +5,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/luksen/maildir"
@@ -115,19 +116,24 @@ func TestStdoutIntoReadMail(t *testing.T) {
 	}
 }
 
+// TestReadMailSingle checks that a mail from an MTA is stored as one mail,
+// also when the MTA puts a "From " line before it and the mail itself has
+// many: each would become a file.
 func TestReadMailSingle(t *testing.T) {
-	setupTestConfig(t)
-	cfg.Files.Maildir = filepath.Join(t.TempDir(), "Maildir")
-	dir := maildir.Dir(cfg.Files.Maildir)
-	if err := dir.Create(); err != nil {
-		t.Fatal(err)
-	}
-	single := []byte("From: someone@example.invalid\nTo: x@example.invalid\n\nbody\n")
-	if n, err := deliverToMaildir(dir, single); err != nil || n != 1 {
-		t.Fatalf("deliverToMaildir: delivered %d, err %v; want 1", n, err)
-	}
-	files := dirFiles(t, filepath.Join(cfg.Files.Maildir, "new"))
-	if len(files) != 1 || files[0] != string(single) {
-		t.Fatalf("A single mail should be stored unchanged, got %q", files)
+	single := "From: someone@example.invalid\nTo: x@example.invalid\n\nbody\n" + strings.Repeat("From \n", 1000)
+	for _, before := range []string{"", "From someone@example.invalid  Tue Dec 30 10:00:00 2026\n"} {
+		setupTestConfig(t)
+		cfg.Files.Maildir = filepath.Join(t.TempDir(), "Maildir")
+		dir := maildir.Dir(cfg.Files.Maildir)
+		if err := dir.Create(); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := deliverToMaildir(dir, []byte(before+single)); err != nil || n != 1 {
+			t.Fatalf("after %q: delivered %d, err %v; want 1", before, n, err)
+		}
+		files := dirFiles(t, filepath.Join(cfg.Files.Maildir, "new"))
+		if len(files) != 1 || files[0] != single {
+			t.Fatalf("after %q: %d files, want one with the mail unchanged", before, len(files))
+		}
 	}
 }

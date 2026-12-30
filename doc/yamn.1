@@ -146,11 +146,12 @@ forgotten once it hasn't been published for 30 days.
 .TP
 .B "-R, --read-mail"
 Read an incoming mail from STDIN and store it in the remailer's Maildir, as an
-MTA would deliver it.  STDIN may also hold an mbox of several mails, such as
-the output of
+MTA would deliver it, without the "From sender date" line that some MTAs put
+before it.  Of a mail over 1 MB only the first 1 MB is stored.  STDIN may also
+hold the output of
 .BR --stdout ,
 which is split into one Maildir message per mail.  If reading STDIN or storing
-the mail (or part of an mbox) fails, yamn exits with status 75
+the mail (or part of that output) fails, yamn exits with status 75
 .RB ( EX_TEMPFAIL )
 so the MTA retries instead of bouncing.
 .TP

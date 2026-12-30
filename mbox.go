@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -20,6 +21,9 @@ import (
 // ">>From " and so on.
 var mboxFromLine = regexp.MustCompile(`^>*From `)
 
+// mboxSeparator starts the separator lines that writeMbox writes.
+const mboxSeparator = "From yamn "
+
 // writeYamnMail writes a complete mail carrying an armored yamn packet:
 // headers addressed to sendTo, then the armored payload.  It's what goes
 // into the pool for sending, and what --stdout prints.
@@ -37,7 +41,7 @@ func writeYamnMail(w io.Writer, sendTo string, payload []byte) error {
 // writeMbox appends mail to w as one mbox entry.
 func writeMbox(w io.Writer, mail []byte) error {
 	var buf bytes.Buffer
-	fmt.Fprintf(&buf, "From yamn %s\n", time.Now().UTC().Format(time.ANSIC))
+	fmt.Fprintf(&buf, "%s%s\n", mboxSeparator, time.Now().UTC().Format(time.ANSIC))
 	for _, line := range strings.SplitAfter(string(mail), "\n") {
 		if line == "" {
 			continue
@@ -72,8 +76,9 @@ func splitMbox(data []byte) (mails [][]byte) {
 			return
 		}
 		// Drop the blank line that ends each entry.
-		mail := bytes.TrimSuffix(current.Bytes(), []byte("\n"))
-		mails = append(mails, mail)
+		if mail := bytes.TrimSuffix(current.Bytes(), []byte("\n")); len(mail) > 0 {
+			mails = append(mails, mail)
+		}
 	}
 	for _, line := range strings.SplitAfter(string(data), "\n") {
 		if line == "" {
@@ -95,6 +100,27 @@ func splitMbox(data []byte) (mails [][]byte) {
 	}
 	finish()
 	return
+}
+
+// maxMboxRead is the most bytes -R reads from the output of --stdout: more
+// than a message of maxChunks chunks in maxCopies copies takes.
+const maxMboxRead = 128 << 20
+
+// readIncoming reads the input of -R.  That's one mail from an MTA, of which
+// the first maxMaildirRead bytes are kept, as no more is read from the
+// Maildir, or the output of --stdout.  The rest is read and dropped, because
+// some MTAs take a closed pipe as a failure.
+func readIncoming(r io.Reader) ([]byte, error) {
+	br := bufio.NewReader(r)
+	limit := int64(maxMaildirRead)
+	if start, _ := br.Peek(len(mboxSeparator)); string(start) == mboxSeparator {
+		limit = maxMboxRead
+	}
+	data, err := io.ReadAll(io.LimitReader(br, limit))
+	if err == nil {
+		_, err = io.Copy(io.Discard, br)
+	}
+	return data, err
 }
 
 // importMails reads encrypted yamn mails from r (an mbox as written by

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"io/ioutil"
 	stdlog "log"
 	"os"
 
@@ -140,7 +139,7 @@ func main() {
 			os.Exit(1)
 		}
 	} else if flag.Stdin {
-		stdin, err := ioutil.ReadAll(os.Stdin)
+		stdin, err := readIncoming(os.Stdin)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(exTempFail)

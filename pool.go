@@ -830,12 +830,17 @@ func writeMessageToPool(sendTo string, payload []byte) error {
 }
 
 // deliverToMaildir stores incoming mail (-R, --read-mail) in the remailer's
-// Maildir.  data is a single mail, or an mbox of several (as written by
-// --stdout), which is split into one Maildir message per mail.
+// Maildir.  data is a single mail, or the output of --stdout, which is split
+// into one Maildir message per mail.
 func deliverToMaildir(dir maildir.Dir, data []byte) (delivered int, err error) {
 	mails := [][]byte{data}
-	if isMbox(data) {
+	if bytes.HasPrefix(data, []byte(mboxSeparator)) {
 		mails = splitMbox(data)
+	} else if isMbox(data) {
+		// MTAs start a mail for a command with a "From sender date" line, but
+		// don't escape such lines in the mail itself, so it's no mbox: every
+		// one of them would become a mail.
+		_, mails[0], _ = bytes.Cut(data, []byte("\n"))
 	}
 	for _, mail := range mails {
 		d, err := dir.NewDelivery()

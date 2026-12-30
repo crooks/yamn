@@ -11,7 +11,8 @@ import (
 )
 
 // TestReadMailTempFail checks that yamn -R exits with 75 (EX_TEMPFAIL) when
-// reading stdin or storing mail in the Maildir fails, and 0 on success.
+// reading stdin or storing mail in the Maildir fails, and 0 on success, also
+// for a mail that is too big to be stored whole.
 func TestReadMailTempFail(t *testing.T) {
 	if mode := os.Getenv("YAMN_READ_MAIL_CHILD"); mode != "" {
 		dir := os.Getenv("YAMN_READ_MAIL_DIR")
@@ -76,5 +77,16 @@ func TestReadMailTempFail(t *testing.T) {
 	}
 	if code := run(t, "ok", dir, "From: a@b\n\nhi\n"); code != 0 {
 		t.Errorf("valid mail exit status = %d, want 0", code)
+	}
+
+	// Of a huge one only the part that is read again later is stored.
+	big := "From: a@b\n\n" + strings.Repeat("0123456789abcde\n", 3<<16)
+	if code := run(t, "ok", dir, big); code != 0 {
+		t.Errorf("huge mail exit status = %d, want 0", code)
+	}
+	for _, f := range dirFiles(t, filepath.Join(dir, "Maildir", "new")) {
+		if len(f) > maxMaildirRead {
+			t.Errorf("%d bytes stored of a mail of %d", len(f), len(big))
+		}
 	}
 }
