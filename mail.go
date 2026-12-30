@@ -1222,7 +1222,7 @@ func smtpSendBy(deadline time.Time, relay, port string, directMX bool, payload [
 	}
 	// A 5xx reply to MAIL FROM usually means the sender address or the relay
 	// is misconfigured, so it's not treated as permanent.
-	if err = client.Mail(sender); err != nil {
+	if err = mailFrom(client, sender); err != nil {
 		smtpConnLog(log.Warnf, "SMTP MAIL FROM", serverAddr, directMX, err)
 		return
 	}
@@ -1289,6 +1289,32 @@ func smtpSendBy(deadline time.Time, relay, port string, directMX bool, payload [
 		err = &pendingError{len(deferred), len(sendTo), errors.Join(lastErr, err)}
 	}
 	return done, err
+}
+
+// mailFrom tells the server the sender.  client.Mail also asks for SMTPUTF8 if
+// the server has it.  Only a sender with other letters than ASCII needs that, and
+// a server that took a message with UTF-8 in a header that way, in the Subject say, has to return it if the
+// next one doesn't have SMTPUTF8: to the exit, so nobody hears of it.  Without
+// the request, servers pass such headers on as they are.
+func mailFrom(client *smtp.Client, sender string) error {
+	if strings.ContainsAny(sender, "\r\n") {
+		return errors.New("the sender's address has a line break in it")
+	}
+	if strings.ContainsFunc(sender, func(r rune) bool { return r > '~' }) {
+		return client.Mail(sender)
+	}
+	body := ""
+	if ok, _ := client.Extension("8BITMIME"); ok {
+		body = " BODY=8BITMIME"
+	}
+	id, err := client.Text.Cmd("MAIL FROM:<%s>%s", sender, body)
+	if err != nil {
+		return err
+	}
+	client.Text.StartResponse(id)
+	defer client.Text.EndResponse(id)
+	_, _, err = client.Text.ReadResponse(250)
+	return err
 }
 
 // smtpData sends the message after the recipients have been accepted.  It

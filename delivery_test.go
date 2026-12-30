@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -225,5 +226,39 @@ func TestRetryMessageID(t *testing.T) {
 	file = left[0]
 	if second := sentID(); first == "" || second != first {
 		t.Errorf("tried with the Message-IDs %q and %q, want one", first, second)
+	}
+}
+
+// TestSMTPUTF8Sender checks that yamn asks for SMTPUTF8 if the sender's address
+// needs it: a relay would refuse it otherwise.
+func TestSMTPUTF8Sender(t *testing.T) {
+	server := setupDeliveryTest(t)
+	server.extras = []string{"8BITMIME", "SMTPUTF8"}
+	cfg.Mail.Sender = "m\u00fcller@exit.invalid"
+	emailPoolFile(filepath.Base(writePoolMessage(t, "To: a@example.invalid\n")))
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if !strings.HasPrefix(server.mailFrom, "MAIL FROM:<"+cfg.Mail.Sender+">") || !strings.Contains(server.mailFrom, " SMTPUTF8") {
+		t.Errorf("the server got %q", server.mailFrom)
+	}
+}
+
+// TestNoSMTPUTF8 checks that yamn doesn't ask for SMTPUTF8, not even for a
+// message with UTF-8 in a header: a server that took it that way would have to
+// return it if the next one didn't have SMTPUTF8.
+func TestNoSMTPUTF8(t *testing.T) {
+	server := setupDeliveryTest(t)
+	server.extras = []string{"8BITMIME", "SMTPUTF8"}
+	cfg.Mail.Sender = "mix@exit.invalid"
+	const to = "\"J\u00fcrgen\" <a@example.invalid>"
+	file := writePoolMessage(t, "To: "+to+"\n")
+	emailPoolFile(filepath.Base(file))
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if want := "MAIL FROM:<mix@exit.invalid> BODY=8BITMIME"; server.mailFrom != want {
+		t.Errorf("the server got %q, want %q", server.mailFrom, want)
+	}
+	if !strings.Contains(string(server.data), "To: "+to+"\n") {
+		t.Errorf("the header has changed:\n%s", server.data)
 	}
 }
