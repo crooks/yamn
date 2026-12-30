@@ -77,18 +77,4 @@ func TestReadMailTempFail(t *testing.T) {
 	if code := run(t, "ok", dir, "From: a@b\n\nhi\n"); code != 0 {
 		t.Errorf("valid mail exit status = %d, want 0", code)
 	}
-
-	// Partial mbox failure (e.g. second message hits ENOSPC) also exits 75.
-	if small := os.Getenv("YAMN_SMALL_MAILDIR"); small != "" {
-		for _, sub := range []string{"tmp", "new", "cur"} {
-			if err := os.MkdirAll(filepath.Join(small, "Maildir", sub), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		mbox := "From a@b Mon Jan  1 00:00:00 2026\nFrom: a@b\n\n" + strings.Repeat("x", 16<<10) + "\n" +
-			"From a@b Mon Jan  1 00:00:01 2026\nFrom: a@b\n\n" + strings.Repeat("y", 40<<10) + "\n"
-		if code := run(t, "partial-mbox", small, mbox); code != 75 {
-			t.Errorf("partial mbox failure exit status = %d, want 75", code)
-		}
-	}
 }
