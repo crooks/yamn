@@ -969,7 +969,7 @@ func (c *limitConn) Read(p []byte) (int, error) {
 // permanentFor), one deferred with a 4xx reply isn't, and the message goes
 // to the accepted ones either way.  A failure before the recipients (network,
 // TLS, login, MAIL FROM) or a 5xx relay refusal such as "relaying denied"
-// leaves every recipient to do.
+// leaves every recipient to do that wasn't refused for good before it.
 func smtpSend(relay, port string, directMX bool, payload []byte, sendTo []string) (done []string, err error) {
 	serverAddr := net.JoinHostPort(relay, port)
 
