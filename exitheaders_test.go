@@ -133,3 +133,71 @@ func TestMailPoolFileHeaders(t *testing.T) {
 		t.Error("Body missing from delivered message")
 	}
 }
+
+// TestFoldLongHeader checks that a header longer than 998 characters is
+// folded at spaces (surviving client, pool and exit with the same value),
+// while shorter headers and space-less values are left unchanged.
+func TestFoldLongHeader(t *testing.T) {
+	setupTestConfig(t)
+	cfg.Mail.MXRelay = false
+	cfg.Mail.SMTPRelay = "localhost"
+	cfg.Files.Pooldir = t.TempDir()
+	server := newFakeSMTP(t, nil, false, "")
+
+	var refs []string
+	for i := range 60 {
+		refs = append(refs, "<msg-"+strings.Repeat("a", 12)+string(rune('0'+i/10))+string(rune('0'+i%10))+"@example.invalid>")
+	}
+	longRefs := strings.Join(refs, " ")
+	shortSubj := strings.Repeat("word ", 40) + "end"
+	noSpace := strings.Repeat("x", 1100)
+	cfg.Mail.AllowHeaders = []string{"X-No-Space"}
+
+	raw := "To: alice@example.invalid\n" +
+		"Subject: " + shortSubj + "\n" +
+		"References: " + longRefs + "\n" +
+		"X-No-Space: " + noSpace + "\n\nBody.\n"
+	// Through client (readMessage), pool, and exit (mailPoolFile).
+	plain := readMessage(strings.NewReader(raw), "test")
+	poolName, err := writePlainToPool(plain, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mailPoolFile(filepath.Join(cfg.Files.Pooldir, poolName)); err != nil {
+		t.Fatalf("mailPoolFile: %v", err)
+	}
+
+	server.mu.Lock()
+	data := server.data
+	server.mu.Unlock()
+
+	head, _, ok := bytes.Cut(data, []byte("\n\n"))
+	if !ok {
+		t.Fatalf("no header/body separator in delivered mail:\n%s", data)
+	}
+	for _, line := range strings.Split(string(head), "\n") {
+		if strings.HasPrefix(line, "X-No-Space:") {
+			if line != "X-No-Space: "+noSpace {
+				t.Errorf("space-less header changed: len=%d", len(line))
+			}
+			continue
+		}
+		if len(line) > 998 {
+			t.Errorf("header line exceeds 998 chars (%d): %.60q...", len(line), line)
+		}
+	}
+	if !strings.Contains(string(head), "Subject: "+shortSubj) {
+		t.Errorf("short header was folded unexpectedly")
+	}
+
+	delivered, err := mail.ReadMessage(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("delivered message doesn't parse: %v", err)
+	}
+	if got := delivered.Header.Get("References"); got != longRefs {
+		t.Errorf("References round-trip mismatch:\ngot  %q\nwant %q", got, longRefs)
+	}
+	if got := delivered.Header.Get("X-No-Space"); got != noSpace {
+		t.Errorf("X-No-Space mismatch: got len %d, want %d", len(got), len(noSpace))
+	}
+}

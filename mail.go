@@ -21,6 +21,55 @@ import (
 	"github.com/Masterminds/log-go"
 )
 
+const (
+	maxHeaderLine  = 998
+	foldHeaderLine = 78
+)
+
+// foldHeader folds a header line longer than maxHeaderLine at existing spaces
+// into lines of about foldHeaderLine characters.  Shorter lines, and values
+// without a space, are returned unchanged.
+func foldHeader(name, val string) string {
+	line := name + ": " + val
+	if len(line) <= maxHeaderLine || !strings.ContainsRune(val, ' ') {
+		return line
+	}
+	var out strings.Builder
+	out.Grow(len(line) + len(line)/foldHeaderLine)
+	out.WriteString(name)
+	out.WriteString(": ")
+	col := len(name) + 2
+	rest := val
+	for len(rest) > 0 {
+		limit := foldHeaderLine - col
+		if limit > 0 && len(rest) <= limit {
+			out.WriteString(rest)
+			break
+		}
+		i := -1
+		if limit > 0 {
+			i = strings.LastIndexByte(rest[:min(limit+1, len(rest))], ' ')
+		}
+		if i <= 0 {
+			if j := strings.IndexByte(rest[1:], ' '); j >= 0 {
+				i = j + 1
+			} else {
+				out.WriteString(rest)
+				break
+			}
+		}
+		if i+1 >= len(rest) {
+			out.WriteString(rest)
+			break
+		}
+		out.WriteString(rest[:i])
+		out.WriteString("\n ")
+		rest = rest[i+1:]
+		col = 1
+	}
+	return out.String()
+}
+
 func assemble(msg mail.Message) []byte {
 	buf := new(bytes.Buffer)
 	for h := range msg.Header {
@@ -30,7 +79,7 @@ func assemble(msg mail.Message) []byte {
 		}
 		// Keep every value of a header that occurs more than once.
 		for _, v := range msg.Header[h] {
-			buf.WriteString(h + ": " + v + "\n")
+			buf.WriteString(foldHeader(h, v) + "\n")
 		}
 	}
 	buf.WriteString("\n")
