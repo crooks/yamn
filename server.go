@@ -121,6 +121,7 @@ func loopServer() (err error) {
 			<-stopCtx.Done()
 			release() // a second signal ends yamn at once
 		}()
+		reopenOnHangup()
 		log.Infof("Starting YAMN server: %s", cfg.Remailer.Name)
 		log.Infof("Detaching Pool processing")
 		go func() {

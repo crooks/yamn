@@ -4,6 +4,9 @@ import (
 	"fmt"
 	stdlog "log"
 	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 
 	"github.com/Masterminds/log-go"
 	"github.com/crooks/jlog"
@@ -86,8 +89,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Cannot log to file and journal")
 		os.Exit(flag.StartFailed())
 	} else if cfg.General.LogToFile {
-		logfile, err := openLogFile(cfg.Files.Logfile)
-		if err != nil {
+		logfile = &rotatedFile{name: cfg.Files.Logfile}
+		if err := logfile.open(); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: Error opening logfile: %v\n", cfg.Files.Logfile, err)
 			os.Exit(flag.StartFailed())
 		}
@@ -193,6 +196,54 @@ func main() {
 	}
 }
 
+// logfile is the log file, if yamn has one.
+var logfile *rotatedFile
+
+// rotatedFile is a log file that can be opened again under its name, after
+// logrotate has given the old one another.
+type rotatedFile struct {
+	name string
+	sync.Mutex
+	f *os.File
+}
+
+// open opens the file (again).  If that fails, the old one stays in use.
+func (r *rotatedFile) open() error {
+	f, err := openLogFile(r.name)
+	if err != nil {
+		return err
+	}
+	r.Lock()
+	defer r.Unlock()
+	if r.f != nil {
+		r.f.Close()
+	}
+	r.f = f
+	return nil
+}
+
+func (r *rotatedFile) Write(p []byte) (int, error) {
+	r.Lock()
+	defer r.Unlock()
+	return r.f.Write(p)
+}
+
+// reopenOnHangup has a daemon open its log file again on SIGHUP, which would
+// end it otherwise.
+func reopenOnHangup() {
+	if logfile == nil {
+		return
+	}
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	go func() {
+		for range hangup {
+			if err := logfile.open(); err != nil {
+				log.Warnf("Opening the log file again: %s", err)
+			}
+		}
+	}()
+}
 // openLogFile opens the log file for appending.  A new one is only readable
 // by its owner: logs can show when mail was sent and to which remailer.
 func openLogFile(name string) (*os.File, error) {

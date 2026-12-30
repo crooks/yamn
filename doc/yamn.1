@@ -321,7 +321,13 @@ it finishes the incoming packet it is working on and starts no other, starts
 no other pool file, domain or MX host, waits up to 15 seconds for active
 deliveries to finish, closes its databases and exits with 0.  Unsent mail
 stays in the pool, with recipients already delivered to noted.  A second
-signal stops it immediately.  Single runs and the client keep the default
+signal stops it immediately.  With
+.B general.logtofile
+it opens its log file again on
+.BR SIGHUP ,
+for logrotate, which can send that after renaming the file; without
+.B logtofile
+the signal ends it at once.  Single runs and the client keep the default
 signal handling.
 .SS Backups and moving
 A remailer's keys

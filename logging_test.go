@@ -28,6 +28,46 @@ func TestLogFileMode(t *testing.T) {
 	}
 }
 
+// TestLogRotation checks that the log goes on in a new file after the old one
+// was renamed, and in the old one if there can't be a new one.
+func TestLogRotation(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "yamn.log")
+	r := &rotatedFile{name: name}
+	if err := r.open(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.f.Close() })
+	write := func(line string) {
+		t.Helper()
+		if _, err := r.Write([]byte(line)); err != nil {
+			t.Error(err)
+		}
+	}
+	write("one\n")
+	if err := os.Rename(name, name+".1"); err != nil {
+		t.Skip(err) // Windows
+	}
+	if err := os.Mkdir(name, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.open(); err == nil {
+		t.Error("opened a directory")
+	}
+	write("two\n")
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.open(); err != nil {
+		t.Fatal(err)
+	}
+	write("three\n")
+	for file, want := range map[string]string{name + ".1": "one\ntwo\n", name: "three\n"} {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Errorf("%s has %q (error %v), want %q", filepath.Base(file), got, err, want)
+		}
+	}
+}
+
 // TestClientChainNotLogged checks that the client logs its chain at debug
 // level only, not at info.
 func TestClientChainNotLogged(t *testing.T) {
