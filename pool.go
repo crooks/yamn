@@ -122,9 +122,15 @@ const (
 
 // putOff renames the pool file after a failed delivery.
 func putOff(filename string) {
-	failures, random := splitPoolName(filename)
+	failures, _ := splitPoolName(filename)
+	retryAs(filename, min(failures+1, maxFailures))
+}
+
+// retryAs makes a pool file a retry, from now on, with that many failures.
+func retryAs(filename string, failures int) {
+	_, random := splitPoolName(filename)
 	old := path.Join(cfg.Files.Pooldir, filename)
-	name := path.Join(cfg.Files.Pooldir, fmt.Sprintf("d%d-%s", min(failures+1, maxFailures), random))
+	name := path.Join(cfg.Files.Pooldir, fmt.Sprintf("d%d-%s", failures, random))
 	now := time.Now()
 	err := os.Rename(old, name)
 	if err == nil {
@@ -357,6 +363,13 @@ const clientMaxAge = 11
 // belong in the mix any more.
 func emailPoolFile(filename string) (failed bool) {
 	delFlag, err := mailPoolFile(path.Join(cfg.Files.Pooldir, filename))
+	if errors.Is(err, errNewsLimit) {
+		// Not a failure.  With ever longer waits, an article that has waited for
+		// days would come after all those that are new when the next day begins.
+		log.Debugf("%s: %s", filename, err)
+		retryAs(filename, 1)
+		return false
+	}
 	if err != nil {
 		state := "kept for a retry"
 		if delFlag {

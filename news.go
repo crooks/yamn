@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Masterminds/log-go"
@@ -118,6 +119,12 @@ func poolMessageID(filename string, content []byte) string {
 	return fmt.Sprintf("<%x@%s>", sum[:16], mailDomain())
 }
 
+// errNewsLimit keeps an article that came after news.max_per_day others.
+var errNewsLimit = safeErrorf("news.max_per_day is reached")
+
+// newsLimitDay is the last day on which the limit was reached and logged.
+var newsLimitDay atomic.Value
+
 // postPoolMessage posts the pool file filename, parsed as msg, to the news
 // server.  delFlag says whether the file is done with.
 func postPoolMessage(filename string, content []byte, msg *mail.Message) (delFlag bool, err error) {
@@ -139,8 +146,10 @@ func postPoolMessage(filename string, content []byte, msg *mail.Message) (delFla
 		return false, safeErrorf("%s: not posting: %w", filename, err)
 	}
 	if !ok {
-		// An error, or emailPoolFile would delete the file.
-		return false, safeErrorf("%s: news.max_per_day of %d reached", filename, cfg.News.MaxPerDay)
+		if newsLimitDay.Swap(day) != day {
+			log.Warnf("news.max_per_day of %d is reached: more articles wait for the next day (UTC)", cfg.News.MaxPerDay)
+		}
+		return false, errNewsLimit
 	}
 	maybePosted, err := nntpPost(article)
 	if err != nil {

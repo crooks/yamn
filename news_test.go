@@ -218,8 +218,16 @@ func TestNewsErrorsAndDailyLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	emailPoolFile("m2")
-	if _, err := os.Stat(name); err != nil || len(got) != 0 {
+	if _, err := os.Stat(filepath.Join(cfg.Files.Pooldir, "d1-2")); err != nil || len(got) != 0 {
 		t.Errorf("over the limit the file waits: err=%v, %d posted", err, len(got))
+	}
+	// However long it has waited, its next try comes as soon as a new one's.
+	if err := os.Rename(filepath.Join(cfg.Files.Pooldir, "d1-2"), filepath.Join(cfg.Files.Pooldir, "d9-2")); err != nil {
+		t.Fatal(err)
+	}
+	sendPoolFiles([]string{"d9-2"}, 0)
+	if left := poolFilesNames(t, cfg.Files.Pooldir, ""); !slices.Equal(left, []string{"d1-2"}) {
+		t.Errorf("the pool has %q, want d1-2", left)
 	}
 }
 
