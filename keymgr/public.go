@@ -30,6 +30,12 @@ type Remailer struct {
 	uptime  int       // Uptime (10ths of a %)
 }
 
+// Middle reports whether the remailer is a middleman (capability M) rather
+// than an exit.
+func (r Remailer) Middle() bool {
+	return strings.Contains(r.caps, "M")
+}
+
 type Pubring struct {
 	pubringFile    string // Pubring filename
 	statsFile      string // mlist type file
