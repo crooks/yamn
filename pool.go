@@ -206,10 +206,13 @@ func dueRetries() (due []string) {
 // poolWorkers returns how many pool files are sent at the same time.  Mail
 // servers that are slow or never answer hold up one of them each, for a
 // minute or two at the first attempt and up to smtpTimeout later, while the
-// others carry on.  There are more for direct MX delivery, whose servers the
-// senders choose, than for the one relay.
+// others carry on.  There are more where the senders choose the servers, with
+// direct MX delivery and for .onion hosts, than for the one relay.
 func poolWorkers() int {
-	if cfg.Mail.Outfile || strings.TrimSpace(cfg.Mail.Pipe) != "" || usesSMTPRelay() {
+	switch {
+	case cfg.Mail.Outfile || strings.TrimSpace(cfg.Mail.Pipe) != "":
+		return 4
+	case usesSMTPRelay() && !onionDelivery():
 		return 4
 	}
 	return 20

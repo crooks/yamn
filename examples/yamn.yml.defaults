@@ -255,9 +255,9 @@ pool:
     min_send: 5
     # Seconds between pool runs in daemon mode (at least 120). Each run also
     # sends the waiting remailer-* replies (one attempt each, not mixed).
-    # Several files are sent at the same time (up to 20 with direct delivery,
-    # 4 with smtp_relay, pipe or outfile, and as many of those tried again), so
-    # a slow mail server doesn't hold up the others.
+    # Several files are sent at the same time (up to 20 with direct delivery or
+    # tor_socks, else 4, and as many of those tried again), so a slow mail
+    # server doesn't hold up the others.
     loop: 300
     # Delete outbound messages older than this many days (a client's after 11
     # at the latest, as remailers refuse older packets). Messages are retried

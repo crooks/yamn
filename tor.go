@@ -63,8 +63,8 @@ func validOnion(host string) bool {
 
 // onionDial connects to a .onion host:port through mail.tor_socks.  Tests
 // replace it.
-var onionDial = func(address string) (net.Conn, error) {
-	return torDial(cfg.Mail.TorSocks, address, torDialTimeout)
+var onionDial = func(address string, timeout time.Duration) (net.Conn, error) {
+	return torDial(cfg.Mail.TorSocks, address, timeout)
 }
 
 // torDial connects to address (host:port) through the SOCKS5 proxy at

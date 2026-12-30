@@ -179,3 +179,41 @@ func TestFirstAttemptTimeLimit(t *testing.T) {
 		t.Error("the message wasn't delivered")
 	}
 }
+
+// TestOnionTarpit checks that .onion services that never answer don't hold up
+// the mail for the relay: anyone can run some.
+func TestOnionTarpit(t *testing.T) {
+	setupTarpitTest(t, time.Second)
+	oldFirst, oldOnion := firstTimeout, onionDial
+	firstTimeout = time.Second
+	t.Cleanup(func() { firstTimeout, onionDial = oldFirst, oldOnion })
+	cfg.Mail.TorSocks = "127.0.0.1:9050"
+	relay := newFakeSMTP(t, nil, false, "")
+	onionDial = func(string, time.Duration) (net.Conn, error) {
+		client, server := net.Pipe()
+		t.Cleanup(func() { server.Close() })
+		return client, nil
+	}
+	onion := testOnion(13)
+	var files []string
+	for range 8 {
+		files = append(files, filepath.Base(writePoolMessage(t, "To: a@"+onion+"\n")))
+	}
+	files = append(files, filepath.Base(writePoolMessage(t, "To: b@example.invalid\n")))
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		sendPoolFiles(files, 0)
+		close(done)
+	}()
+	for {
+		if _, _, delivered := relay.result(); delivered || time.Since(start) > 5*time.Second {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if waited := time.Since(start); waited > 500*time.Millisecond {
+		t.Errorf("the relay's mail waited %s for the .onion services", waited.Round(time.Millisecond))
+	}
+	<-done
+}

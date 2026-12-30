@@ -1128,7 +1128,7 @@ func smtpSendBy(deadline time.Time, relay, port string, directMX bool, payload [
 	case !isOnion(relay):
 		conn, err = smtpDial("tcp", serverAddr)
 	case onionDelivery():
-		conn, err = onionDial(serverAddr)
+		conn, err = onionDial(serverAddr, min(torDialTimeout, time.Until(deadline)))
 	default:
 		// Only smtp_relay can get here; mxLookup skips .onion hosts.
 		err = errors.New("a .onion host needs mail.tor_socks")
