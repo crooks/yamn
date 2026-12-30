@@ -74,14 +74,17 @@ type pingerStats struct {
 // that's too few.  Stats dated in the future aren't used.  Each remailer
 // gets the median latency and uptime.
 //
+// pinned has the name pinned to each address (see PinStore.Names): a
+// remailer keeps its name when another entry with it has more votes.
+//
 // Keys are checked for validity at now; useExpired keeps expired ones, as
 // for ImportPubring.
-func MergePingers(pingers []PingerFiles, quorum, staleHours int, useExpired bool, now time.Time) (res MergeResult) {
+func MergePingers(pingers []PingerFiles, quorum, staleHours int, useExpired bool, pinned map[string]string, now time.Time) (res MergeResult) {
 	if quorum < 1 {
 		quorum = 1
 	}
 	stats := mergeStatsSources(pingers, staleHours, now, &res)
-	keys := mergeKeys(pingers, quorum, useExpired, now, &res)
+	keys := mergeKeys(pingers, quorum, useExpired, pinned, now, &res)
 	if keys == nil {
 		return
 	}
@@ -144,7 +147,7 @@ func mergeStatsSources(pingers []PingerFiles, staleHours int, now time.Time, res
 
 // mergeKeys returns the keys that reach the quorum, one per remailer, or
 // nil if no pinger has a usable keyring.
-func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time, res *MergeResult) []Remailer {
+func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, pinned map[string]string, now time.Time, res *MergeResult) []Remailer {
 	// votes[address][key] collects the pingers publishing each key.
 	votes := make(map[string]map[string]*keyVote)
 	usable := 0
@@ -225,8 +228,15 @@ func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time
 			res.note("%s: no key is published by %d pingers: %s", addr, res.Quorum, strings.Join(summary, "; "))
 			continue
 		}
-		// Several accepted keys mean a key rotation: prefer the newest.
+		// Several accepted keys mean a key rotation: prefer the newest, of
+		// those with the address's pinned name if there are any.
 		slices.SortFunc(accepted, func(a, b *keyVote) int {
+			if ap, bp := a.rem.name == pinned[addr], b.rem.name == pinned[addr]; ap != bp {
+				if ap {
+					return -1
+				}
+				return 1
+			}
 			if c := b.rem.from.Compare(a.rem.from); c != 0 {
 				return c
 			}
@@ -240,8 +250,7 @@ func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time
 	}
 
 	// A name must stand for one address: chains and stats refer to
-	// remailers by name.  After a tie all of them are listed, as ImportPubring
-	// can still tell the right one if it's pinned.
+	// remailers by name.
 	var keys []Remailer
 	for _, name := range sortedKeys(byName) {
 		vs := byName[name]
@@ -253,14 +262,10 @@ func mergeKeys(pingers []PingerFiles, quorum int, useExpired bool, now time.Time
 			for _, v := range vs {
 				addrs = append(addrs, fmt.Sprintf("%s (%d pingers)", v.rem.Address, len(v.pingers)))
 			}
-			if len(vs[0].pingers) == len(vs[1].pingers) {
-				res.warn("name %s is used by several addresses: %s; none is used unless pinned",
-					name, strings.Join(addrs, ", "))
-				for _, v := range vs {
-					if len(v.pingers) == len(vs[0].pingers) {
-						keys = append(keys, v.rem)
-					}
-				}
+			if i := slices.IndexFunc(vs, func(v *keyVote) bool { return pinned[v.rem.Address] == name }); i >= 0 {
+				vs[0] = vs[i]
+			} else if len(vs[0].pingers) == len(vs[1].pingers) {
+				res.warn("name %s is used by several addresses: %s; none is used", name, strings.Join(addrs, ", "))
 				continue
 			}
 			res.warn("name %s is used by several addresses: %s; using %s",

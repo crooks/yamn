@@ -118,23 +118,29 @@ func (r Remailer) changeID() string {
 }
 
 // sightings says when the entries of the pingers' keyrings, by changeID,
-// were downloaded.
+// were downloaded, and how many pingers list a name at an address.
 type sightings struct {
 	times  map[string][]time.Time // one per pinger that lists it
+	named  map[[2]string]int      // by address and name, whatever the key
 	quorum int
 }
 
 func newSightings(quorum int) sightings {
-	return sightings{times: make(map[string][]time.Time), quorum: quorum}
+	return sightings{times: make(map[string][]time.Time), named: make(map[[2]string]int), quorum: quorum}
 }
 
 // add notes the entries of one pinger's keyring.
 func (s sightings) add(rems []Remailer, fetched time.Time) {
 	seen := make(map[string]bool)
+	named := make(map[[2]string]bool)
 	for _, r := range rems {
 		if id := r.changeID(); !seen[id] {
 			seen[id] = true
 			s.times[id] = append(s.times[id], fetched)
+		}
+		if n := [2]string{r.Address, r.name}; !named[n] {
+			named[n] = true
+			s.named[n]++
 		}
 	}
 }
@@ -208,6 +214,15 @@ func (s *PinStore) Save() error {
 		os.Remove(tmp.Name())
 	}
 	return err
+}
+
+// Names returns the name pinned to each address.
+func (s *PinStore) Names() map[string]string {
+	names := make(map[string]string)
+	for addr, p := range s.Pins {
+		names[addr] = p.Name
+	}
+	return names
 }
 
 // nameOwner returns the pin that has name for another address than addr.
@@ -365,6 +380,13 @@ func (s *PinStore) released(h *HeldChange, now time.Time, seen sightings) bool {
 		// keyring.  A wrong one can hold the change that way until the old
 		// key expires, but no longer.
 		if len(seen.times[changeID(p.Address, p.Keyid, p.Name)]) > 0 && p.valid(now) {
+			return false
+		}
+		// A remailer that is still listed at its address, whatever its key,
+		// hasn't moved, and one whose address keeps the name wasn't renamed:
+		// another one claims the name or the address.
+		moved := p.Address != h.Address || p.Name != h.Name
+		if moved && seen.named[[2]string{p.Address, p.Name}] >= seen.quorum {
 			return false
 		}
 	}

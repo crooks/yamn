@@ -514,9 +514,9 @@ publish.  On a tie, the more cautious value is used: middleman rather than
 exit, the later valid-from and the earlier valid-until date.
 .IP \(bu 2
 A remailer name must belong to one address; if pingers disagree on that, the
-address published by more pingers is used, and after a tie none, unless the
-name is pinned to one of them (see
-.BR "Key pinning" ).
+address the name is pinned to is used (see
+.BR "Key pinning" ),
+or else the one published by more pingers, and after a tie none.
 .IP \(bu 2
 A remailer's statistics are the median of the pingers whose
 .I mlist2.txt
@@ -578,7 +578,9 @@ several pingers, seen again means new downloads from
 .B urls.key_quorum
 of them that have the change, and it stays held while any of them still lists
 the remembered key, until that expires or, for a new key, until it is a normal
-rotation.
+rotation.  Another name or address isn't accepted either while
+.B urls.key_quorum
+of them list the remembered name at the remembered address, whatever the key.
 .B "yamn --pin-accept"
 accepts a change at once,
 .B "--pin-reject"

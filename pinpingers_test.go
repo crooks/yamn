@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,5 +114,41 @@ func TestPinPingers(t *testing.T) {
 	p.download("c", forged+beta, 0)
 	if !p.load() {
 		t.Error("the key isn't used after a day, confirmed by all pingers")
+	}
+}
+
+// TestPinnedNameOutvoted checks that a pinned remailer stays in use when more
+// pingers list another one with its name, and that the name doesn't pass to
+// that one once the real one has its next key, also while the pingers list
+// different ones and the merged keyring has only the other.
+func TestPinnedNameOutvoted(t *testing.T) {
+	alpha, _ := pingerKey("alpha", 1)
+	next, _ := pingerKey("alpha", 2)
+	another, _ := pingerKey("alpha", 4)
+	second, _ := pingerKey("alpha", 3)
+	second = strings.ReplaceAll(second, "alpha@example.org", "alpha@evil.example")
+	for _, bs := range []string{next, another} {
+		p := setupPinPingers(t)
+		keyrings := func(a, b, c string) {
+			p.download("a", a, 0)
+			p.download("b", b, 0)
+			p.download("c", c, 0)
+		}
+		keyrings(alpha, alpha, alpha)
+		if !p.load() {
+			t.Fatal("alpha isn't in use at first")
+		}
+		keyrings(alpha+second, alpha+second, second)
+		if !p.load() {
+			t.Error("alpha is out of use although two pingers list it")
+		}
+		for range 3 {
+			keyrings(next+second, bs+second, second)
+			p.load()
+			if r, err := Pubring.Get("alpha"); err == nil && r.Address != "alpha@example.org" {
+				t.Fatalf("alpha is %s now, although two pingers still list the real one", r.Address)
+			}
+			p.aDayLater()
+		}
 	}
 }

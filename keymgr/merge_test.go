@@ -111,7 +111,7 @@ func checkKeys(t *testing.T, res MergeResult, keys ...testKey) {
 }
 
 func merge(quorum int, pingers ...PingerFiles) MergeResult {
-	return MergePingers(pingers, quorum, 24, false, mergeNow)
+	return MergePingers(pingers, quorum, 24, false, nil, mergeNow)
 }
 
 func TestMergeAgreement(t *testing.T) {
@@ -223,15 +223,50 @@ func TestMergeNameConflict(t *testing.T) {
 		PingerFiles{Name: "c", Pubring: testPubring(alpha, impostor, beta)},
 	)
 	checkKeys(t, res, alpha, beta)
-	// A tie: both are listed, and dropped on import unless one is pinned.
+	// A tie: neither is used.
 	res = merge(2,
 		PingerFiles{Name: "a", Pubring: testPubring(alpha, beta)},
 		PingerFiles{Name: "b", Pubring: testPubring(alpha, impostor, beta)},
 		PingerFiles{Name: "c", Pubring: testPubring(impostor, beta)},
 	)
-	checkKeys(t, res, alpha, impostor, beta)
+	checkKeys(t, res, beta)
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "name alpha is used by several addresses") {
 		t.Errorf("name conflict not reported: %v", res.Warnings)
+	}
+}
+
+// TestMergePinnedName checks that a pinned remailer keeps its name and
+// address whatever the votes are.
+func TestMergePinnedName(t *testing.T) {
+	pinned := map[string]string{alpha.addr: "alpha"}
+	impostor := testKey{name: "alpha", addr: "impostor@example.org", seed: 77}
+	alias := testKey{name: "omega", addr: alpha.addr, seed: 78, from: "2026-10-16"}
+	for name, c := range map[string]struct {
+		rings []string
+		used  testKey
+	}{
+		"outvoted by an impostor": {[]string{"alpha impostor", "alpha impostor", "impostor"}, alpha},
+		"tie with an impostor":    {[]string{"alpha", "alpha impostor", "impostor"}, alpha},
+		"newer key, other name":   {[]string{"alpha", "alpha alias", "alias"}, alpha},
+		"not listed any more":     {[]string{"impostor", "impostor", "impostor"}, impostor},
+	} {
+		var pingers []PingerFiles
+		for i, ring := range c.rings {
+			var keys []testKey
+			for _, k := range strings.Fields(ring) {
+				keys = append(keys, map[string]testKey{"alpha": alpha, "impostor": impostor, "alias": alias}[k])
+			}
+			// A pinger votes once per address: the alias has one of its own.
+			if ring == "alpha alias" {
+				pingers = append(pingers, PingerFiles{Name: "x", Pubring: testPubring(alias)})
+				keys = keys[:1]
+			}
+			pingers = append(pingers, PingerFiles{Name: string(rune('a' + i)), Pubring: testPubring(keys...)})
+		}
+		res := MergePingers(pingers, 2, 24, false, pinned, mergeNow)
+		if got := mergedKeys(t, res); !slices.Equal(got, want(c.used)) {
+			t.Errorf("%s: merged %v, want %v", name, got, want(c.used))
+		}
 	}
 }
 
@@ -239,8 +274,8 @@ func TestMergeExpiredKeys(t *testing.T) {
 	old := testKey{name: "old", addr: "old@example.org", seed: 5, from: "2026-09-01", to: "2026-10-15"}
 	ring := testPubring(alpha, old)
 	pingers := []PingerFiles{{Name: "a", Pubring: ring}, {Name: "b", Pubring: ring}}
-	checkKeys(t, MergePingers(pingers, 2, 24, false, mergeNow), alpha)
-	res := MergePingers(pingers, 2, 24, true, mergeNow)
+	checkKeys(t, MergePingers(pingers, 2, 24, false, nil, mergeNow), alpha)
+	res := MergePingers(pingers, 2, 24, true, nil, mergeNow)
 	rems, _ := readPubring(bytes.NewReader(res.Pubring), mergeNow, true, func(string, ...any) {})
 	if len(rems) != 2 {
 		t.Errorf("use_expired: got %d keys, want 2", len(rems))
@@ -508,7 +543,7 @@ func TestMergeStaleStatsFallback(t *testing.T) {
 // output must be what yamn reads, key for key.
 func TestMergeRealPubrings(t *testing.T) {
 	ring := []byte(fakePubring())
-	res := MergePingers([]PingerFiles{{Name: "a", Pubring: ring}, {Name: "b", Pubring: ring}}, 2, 24, false, time.Now())
+	res := MergePingers([]PingerFiles{{Name: "a", Pubring: ring}, {Name: "b", Pubring: ring}}, 2, 24, false, nil, time.Now())
 	dir := t.TempDir()
 	orig, merged := filepath.Join(dir, "orig.mix"), filepath.Join(dir, "merged.mix")
 	os.WriteFile(orig, ring, 0644)

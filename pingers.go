@@ -103,11 +103,22 @@ func usablePingers(pingers []config.Pinger) (usable []config.Pinger) {
 // mergePingerFiles merges the pingers' downloaded files into
 // files.pubring and files.mlist2, and logs where the pingers disagree.
 func mergePingerFiles(files []keymgr.PingerFiles) {
+	var pinned map[string]string
+	if mode, err := keymgr.ParsePinMode(cfg.Urls.KeyPinning); err == nil && mode != keymgr.PinOff {
+		pins, err := keymgr.LoadPins(cfg.Files.Keypins)
+		if err != nil {
+			// The import refuses to go on without them, too.
+			log.Warnf("Pingers: keeping the current keyring: key pins: %s", err)
+			return
+		}
+		pinned = pins.Names()
+	}
 	res := keymgr.MergePingers(
 		files,
 		cfg.Urls.KeyQuorum,
 		cfg.Stats.StaleHrs,
 		cfg.Stats.UseExpired,
+		pinned,
 		time.Now(),
 	)
 	for _, m := range res.Warnings {
