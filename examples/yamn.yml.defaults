@@ -105,7 +105,7 @@ urls:
     # name with another address, an address under another name) can come
     # from a forged key reply to the pingers. With hold, the remailer isn't
     # used until the change has been published for 24 hours, seen twice and
-    # the old key hasn't come back; "yamn --pin-accept NAME" accepts it at
+    # the old key hasn't come back; "yamn --pin-accept KEY" accepts it at
     # once. warn only logs the change; off doesn't check.
     key_pinning: hold
     # The pinger's minisign public keys (the base64 line of its pinger.pub,

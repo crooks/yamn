@@ -112,7 +112,7 @@ func pinCommand() error {
 		fmt.Printf("  %-12s %-36s key %s, %s to %s\n    %s; %s\n",
 			h.Name, h.Address, h.Keyid, h.Created, h.Expires, h.Reason, state)
 	}
-	fmt.Println("\nyamn --pin-accept NAME uses a held change now; --pin-reject NAME keeps the pin.")
+	fmt.Println("\nyamn --pin-accept KEY uses the held change with that key ID now; --pin-reject KEY keeps the pin.")
 	return nil
 }
 

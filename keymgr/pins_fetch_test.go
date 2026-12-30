@@ -46,8 +46,8 @@ func TestPinSightingNeedsDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Held["alpha@example.org"].Since = now.Add(-25 * time.Hour)
-	s.Held["alpha@example.org"].LastSighting = now.Add(-time.Hour)
+	s.held(repl).Since = now.Add(-25 * time.Hour)
+	s.held(repl).LastSighting = now.Add(-time.Hour)
 	s.Pins["alpha@example.org"].LastSeen = now.Add(-26 * time.Hour)
 	if err := s.Save(); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package keymgr
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,5 +69,128 @@ func TestPinnedNameWins(t *testing.T) {
 		if got := pi.load(keys...); got != uses(pi.alpha) {
 			t.Errorf("%s: %q is used, want the pinned %q", name, got, uses(pi.alpha))
 		}
+	}
+}
+
+// pins changes the pin file as f does, after moving its times back by age.
+func (pi *pinImport) pins(age time.Duration, f func(*PinStore) error) error {
+	pi.t.Helper()
+	s, err := LoadPins(pi.pinFile)
+	if err != nil {
+		pi.t.Fatal(err)
+	}
+	for _, p := range s.Pins {
+		p.LastSeen = p.LastSeen.Add(-age)
+	}
+	for _, h := range s.Held {
+		h.Since, h.LastSighting, h.LastSeen = h.Since.Add(-age), h.LastSighting.Add(-age), h.LastSeen.Add(-age)
+	}
+	if err := f(s); err != nil {
+		return err
+	}
+	return s.Save()
+}
+
+// TestPinRejectStays checks that a refused key stays refused when another
+// change comes and goes, and that this other one isn't accepted by itself
+// either: somebody is feeding the pinger wrong keys.
+func TestPinRejectStays(t *testing.T) {
+	pi := newPinImport(t)
+	other := pi.forged
+	other.seed = 45
+	aDayLater := func() {
+		if err := pi.pins(25*time.Hour, func(*PinStore) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pi.load(pi.alpha)
+	pi.load(pi.forged)
+	err := pi.pins(0, func(s *PinStore) error {
+		_, err := s.Reject("alpha")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pi.load(other)
+	pi.load(pi.forged)
+	aDayLater()
+	if got := pi.load(pi.forged); got != "" {
+		t.Errorf("the refused key is used after another change: %s", got)
+	}
+	pi.load(other)
+	aDayLater()
+	if got := pi.load(other); got != "" {
+		t.Errorf("after the refusal another unexpected key was accepted: %s", got)
+	}
+	// The pinned key coming back is fine.
+	if got := pi.load(pi.alpha); got != uses(pi.alpha) {
+		t.Errorf("%q is used, want the pinned key", got)
+	}
+}
+
+// TestPinAcceptNamesOne checks that --pin-accept doesn't pick one of several
+// held changes by itself, and that a key ID names one.
+func TestPinAcceptNamesOne(t *testing.T) {
+	pi := newPinImport(t)
+	moved := pi.alpha
+	moved.addr, moved.seed = "alpha@evil.example", 46
+	pi.load(pi.alpha)
+	pi.load(pi.forged)
+	pi.load(moved)
+	accept := func(ref string) error {
+		return pi.pins(0, func(s *PinStore) error {
+			_, err := s.Accept(ref, time.Now())
+			return err
+		})
+	}
+	if err := accept("alpha"); err == nil {
+		t.Fatal("one of two held changes was accepted by the remailer's name")
+	}
+	// A refused one counts too: it may be the one that is meant.
+	err := pi.pins(0, func(s *PinStore) error {
+		_, err := s.Reject(moved.keyid())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accept("alpha"); err == nil {
+		t.Fatal("the other of two changes was accepted after one was refused")
+	}
+	if err := accept(pi.forged.keyid()); err != nil {
+		t.Fatal(err)
+	}
+	if got := pi.load(pi.forged); got != uses(pi.forged) {
+		t.Errorf("%q is used, want the accepted key", got)
+	}
+}
+
+// TestPinAcceptTwoMoves checks that a remailer is in use after two changes of
+// its address were accepted one after the other.  With the same key, only
+// the address says which one is meant.
+func TestPinAcceptTwoMoves(t *testing.T) {
+	pi := newPinImport(t)
+	first, second := pi.alpha, pi.alpha
+	first.addr = "alpha@first.example"
+	second.addr = "alpha@second.example"
+	pi.load(pi.alpha)
+	pi.load(first)
+	pi.load(second)
+	err := pi.pins(0, func(s *PinStore) error {
+		if _, err := s.Accept(pi.alpha.keyid(), time.Now()); err == nil {
+			return errors.New("one of two moves was accepted by the key ID they share")
+		}
+		if _, err := s.Accept(first.addr, time.Now()); err != nil {
+			return err
+		}
+		_, err := s.Accept(second.addr, time.Now())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pi.load(second); got != uses(second) {
+		t.Errorf("%q is used, want the address accepted last", got)
 	}
 }

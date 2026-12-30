@@ -132,17 +132,20 @@ List the pinned remailer keys and the changes held by key pinning (see
 .BR "Key pinning" ),
 and exit.
 .TP
-.B "--pin-accept=\fIname"
-Accept the held change of the remailer
-.I name
-(or address) now: its new key, name or address is pinned and used.  Do this
-after checking the change with the remailer's operator.
+.B "--pin-accept=\fIkey"
+Accept the held change with the key ID
+.I key
+now: the new key, name or address is pinned and used.  Do this after checking
+the key ID with the remailer's operator.  A remailer's name or address does
+too if only one change is held for it.
 .TP
-.B "--pin-reject=\fIname"
-Keep the pinned key, name and address of the remailer
-.I name
-(or address).  Its held change isn't accepted automatically; it is
-forgotten once it hasn't been published for 30 days.
+.B "--pin-reject=\fIkey"
+Refuse the held change with the key ID
+.I key
+(or for a name or address, as above) and keep what is pinned.  The change is
+never accepted automatically, and unless key pinning only warns, neither is
+another unexpected one for the same name or address.  The refusal is
+forgotten once the change hasn't been published for 30 days.
 .TP
 .B "-R, --read-mail"
 Read an incoming mail from STDIN and store it in the remailer's Maildir, as an
@@ -572,12 +575,12 @@ switch between its key and a forged one, and the forged one stays held.
 .B "yamn --pin-accept"
 accepts a change at once,
 .B "--pin-reject"
-keeps the old pin, and
+refuses it for good, and
 .B "--pins"
 lists both.
 .PP
 .B "key_pinning: warn"
-only warns and uses the new key;
+only warns and uses the new key, unless you refused it;
 .B off
 doesn't check.  The first keyring yamn sees is trusted as it is.  A
 remailer that really changes its key early, for example after losing its

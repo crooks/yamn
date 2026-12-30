@@ -102,8 +102,19 @@ type PinEvent struct {
 // PinStore is the pin file.
 type PinStore struct {
 	Pins map[string]*Pin        `json:"pins"` // by address
-	Held map[string]*HeldChange `json:"held"` // by the new entry's address
+	Held map[string]*HeldChange `json:"held"` // by changeID
 	file string
+}
+
+// changeID names a keyring entry by everything that pinning watches.
+func changeID(addr, keyid, name string) string {
+	return addr + " " + keyid + " " + name
+}
+
+func (h *HeldChange) id() string { return changeID(h.Address, h.Keyid, h.Name) }
+
+func (r Remailer) changeID() string {
+	return changeID(r.Address, hex.EncodeToString(r.Keyid), r.name)
 }
 
 // LoadPins reads the pin file.  A missing file gives an empty store.
@@ -122,19 +133,20 @@ func LoadPins(file string) (*PinStore, error) {
 	if s.Pins == nil {
 		s.Pins = make(map[string]*Pin)
 	}
-	if s.Held == nil {
-		s.Held = make(map[string]*HeldChange)
-	}
 	for addr, p := range s.Pins {
 		if p == nil || p.Address != addr {
 			return nil, fmt.Errorf("%s: pin for %s is damaged", file, addr)
 		}
 	}
-	for addr, h := range s.Held {
-		if h == nil || h.Address != addr {
-			return nil, fmt.Errorf("%s: held change for %s is damaged", file, addr)
+	held := make(map[string]*HeldChange)
+	for k, h := range s.Held {
+		// Older files have one change per address, listed under that.
+		if h == nil || k != h.id() && k != h.Address {
+			return nil, fmt.Errorf("%s: held change for %s is damaged", file, k)
 		}
+		held[h.id()] = h
 	}
+	s.Held = held
 	return s, nil
 }
 
@@ -175,36 +187,64 @@ func (s *PinStore) nameOwner(name, addr string) *Pin {
 	return nil
 }
 
-// FindHeld returns the held change for a remailer name or address.
-func (s *PinStore) FindHeld(ref string) *HeldChange {
+// findHeld returns the held change that ref stands for: its key ID, or a
+// remailer's name or address.  It's an error if several match, refused ones
+// included, as the others may be someone else's.
+func (s *PinStore) findHeld(ref string) (*HeldChange, error) {
+	var found []*HeldChange
+	var list []string
 	for _, h := range s.Held {
-		if h.Address == ref || h.Name == ref {
-			return h
+		if ref == h.Keyid || ref == h.Name || ref == h.Address {
+			found = append(found, h)
+			list = append(list, fmt.Sprintf("%s (%s) with key %s", h.Name, h.Address, h.Keyid))
 		}
 	}
-	return nil
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("%s: no held change", ref)
+	case 1:
+		return found[0], nil
+	}
+	slices.Sort(list)
+	return nil, fmt.Errorf("%s: several changes are held, give a key ID or address that only one of them has: %s",
+		ref, strings.Join(list, "; "))
 }
 
-// Accept applies the held change for ref (a name or address) now.
+// Accept applies the held change for ref (see findHeld) now.
 func (s *PinStore) Accept(ref string, now time.Time) (*HeldChange, error) {
-	h := s.FindHeld(ref)
-	if h == nil {
-		return nil, fmt.Errorf("%s: no held change", ref)
+	h, err := s.findHeld(ref)
+	if err != nil {
+		return nil, err
 	}
 	s.apply(h, now)
 	return h, nil
 }
 
-// Reject keeps the pins for ref (a name or address): its held change isn't
-// accepted automatically.  It's forgotten once it hasn't been published
-// for 30 days.
+// Reject refuses the held change for ref (see findHeld): it isn't accepted
+// automatically, and neither is another unexpected one for that remailer.
+// It's forgotten once it hasn't been published for 30 days.
 func (s *PinStore) Reject(ref string) (*HeldChange, error) {
-	h := s.FindHeld(ref)
-	if h == nil {
-		return nil, fmt.Errorf("%s: no held change", ref)
+	h, err := s.findHeld(ref)
+	if err != nil {
+		return nil, err
 	}
 	h.Rejected = true
 	return h, nil
+}
+
+// refused reports whether the operator has refused the keyring entry r.
+func (s *PinStore) refused(r Remailer) bool {
+	h := s.Held[r.changeID()]
+	return h != nil && h.Rejected
+}
+
+// dropHeld forgets the held changes for addr, apart from refused ones.
+func (s *PinStore) dropHeld(addr string) {
+	for id, h := range s.Held {
+		if h.Address == addr && !h.Rejected {
+			delete(s.Held, id)
+		}
+	}
 }
 
 // apply makes the held change h the pin for its address.
@@ -213,15 +253,18 @@ func (s *PinStore) apply(h *HeldChange, now time.Time) {
 	if p := s.Pins[h.Address]; p != nil && p.Name == h.Name {
 		first = p.FirstSeen
 	}
-	if h.OldAddress != "" {
-		delete(s.Pins, h.OldAddress)
+	for addr, p := range s.Pins {
+		if p.Name == h.Name && addr != h.Address {
+			delete(s.Pins, addr) // a name belongs to one address
+		}
 	}
 	s.Pins[h.Address] = &Pin{
 		Name: h.Name, Address: h.Address, Keyid: h.Keyid,
 		Created: h.Created, Expires: h.Expires,
 		FirstSeen: first, LastSeen: now,
 	}
-	delete(s.Held, h.Address)
+	h.Rejected = false
+	s.dropHeld(h.Address)
 }
 
 func newPin(r Remailer, now time.Time) *Pin {
@@ -238,7 +281,7 @@ func rotationProblem(p *Pin, r Remailer, now time.Time) string {
 	created, err1 := time.Parse(date_format, p.Created)
 	expires, err2 := time.Parse(date_format, p.Expires)
 	if err1 != nil || err2 != nil {
-		return "" // a damaged pin can't object
+		return "the dates of its pinned key can't be read"
 	}
 	if r.from.Before(created) {
 		return fmt.Sprintf("its new key %x was created %s, before the pinned key %s (%s)",
@@ -262,8 +305,13 @@ func roundDuration(d time.Duration) string {
 
 // released reports whether the held change h may be applied at now.
 func (s *PinStore) released(h *HeldChange, now time.Time) bool {
-	if h.Rejected || now.Sub(h.Since) < pinQuarantine || h.Sightings < pinMinSightings {
+	if now.Sub(h.Since) < pinQuarantine || h.Sightings < pinMinSightings {
 		return false
+	}
+	for _, o := range s.Held {
+		if o.Rejected && (o.Address == h.Address || o.Name == h.Name) {
+			return false // the operator has refused this one or a similar one
+		}
 	}
 	for _, addr := range []string{h.Address, h.OldAddress} {
 		if p := s.Pins[addr]; addr != "" && p != nil && !p.LastSeen.Before(h.Since) {
@@ -291,6 +339,9 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 			order = append(order, r.Address)
 		}
 		byAddr[r.Address] = append(byAddr[r.Address], r)
+		if s.refused(r) {
+			s.Held[r.changeID()].LastSeen = now
+		}
 	}
 	listed := func(addr, name, keyid string) (Remailer, bool) {
 		for _, r := range byAddr[addr] {
@@ -308,8 +359,16 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 	}
 
 	for _, addr := range order {
+		// The last entry that isn't refused, if there is one.
 		entries := byAddr[addr]
 		r := entries[len(entries)-1]
+		for _, e := range slices.Backward(entries) {
+			if !s.refused(e) {
+				r = e
+				break
+			}
+		}
+		refused := s.refused(r)
 		keyid := hex.EncodeToString(r.Keyid)
 		pin := s.Pins[addr]
 		owner := s.nameOwner(r.name, addr)
@@ -320,7 +379,7 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 			Created: r.from.UTC().Format(date_format), Expires: r.until.UTC().Format(date_format),
 		}
 		switch {
-		case pin == nil && owner == nil:
+		case pin == nil && owner == nil && !refused:
 			s.Pins[addr] = newPin(r, now)
 			note(false, "%s (%s): first seen, key %s pinned", r.name, addr, keyid)
 			use = append(use, r)
@@ -331,7 +390,7 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 				continue
 			}
 			problem := rotationProblem(pin, r, now)
-			if h := s.Held[addr]; problem == "" && h != nil && h.Rejected && h.Name == r.name && h.Keyid == keyid {
+			if problem == "" && refused {
 				problem = fmt.Sprintf("its new key %s was refused with --pin-reject", keyid)
 			}
 			if problem == "" {
@@ -339,7 +398,7 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 				first := pin.FirstSeen
 				s.Pins[addr] = newPin(r, now)
 				s.Pins[addr].FirstSeen = first
-				delete(s.Held, addr)
+				s.dropHeld(addr)
 				use = append(use, r)
 				continue
 			}
@@ -357,13 +416,16 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 				h.OldAddress = owner.Address
 				why = append(why, fmt.Sprintf("its name was pinned to the address %s", owner.Address))
 			}
+			if pin == nil && owner == nil {
+				why = append(why, "it was refused with --pin-reject")
+			}
 		}
 		h.Reason = strings.Join(why, "; ")
 
 		// The same change as before counts as another sighting, if the
 		// keyring was downloaded again since the last one: re-reading
 		// the same file proves nothing.
-		if old := s.Held[addr]; old != nil && old.Name == h.Name && old.Keyid == h.Keyid {
+		if old := s.Held[h.id()]; old != nil {
 			old.OldName, old.OldAddress, old.OldKeyid, old.Reason = h.OldName, h.OldAddress, h.OldKeyid, h.Reason
 			h = old
 			if now.Sub(h.LastSighting) >= pinSightingGap && fetched.After(h.LastSighting) {
@@ -372,12 +434,12 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 			}
 		} else {
 			h.Since, h.LastSighting, h.Sightings = now, now, 1
-			s.Held[addr] = h
+			s.Held[h.id()] = h
 		}
 		h.LastSeen = now
 
 		switch {
-		case mode == PinWarn:
+		case mode == PinWarn && !refused:
 			s.apply(h, now)
 			note(true, "%s (%s): %s. Using it anyway (key_pinning: warn).", r.name, addr, h.Reason)
 			use = append(use, r)
@@ -391,7 +453,7 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 				state = "rejected"
 			}
 			msg := fmt.Sprintf("%s (%s): %s; %s. Check it with the remailer's operator; "+
-				"yamn --pin-accept %s uses it now.", r.name, addr, h.Reason, state, r.name)
+				"yamn --pin-accept %s uses it now.", r.name, addr, h.Reason, state, keyid)
 			note(true, "%s", msg)
 			// A key change while the pinned key is still published: use that.
 			if pin != nil && pin.Name == r.name && owner == nil {
@@ -405,19 +467,24 @@ func (s *PinStore) check(rems []Remailer, mode PinMode, now, fetched time.Time) 
 		}
 	}
 
-	// Forget remailers and changes that are gone.
+	// Forget remailers and changes that are gone, but not the pins that a
+	// held change is compared with.
+	needed := make(map[string]bool)
+	for _, h := range s.Held {
+		needed[h.Address], needed[h.OldAddress] = true, true
+	}
 	for addr, p := range s.Pins {
-		if now.Sub(p.LastSeen) > pinRetention && s.Held[addr] == nil {
+		if now.Sub(p.LastSeen) > pinRetention && !needed[addr] {
 			delete(s.Pins, addr)
 		}
 	}
-	for addr, h := range s.Held {
+	for id, h := range s.Held {
 		keep := heldRetention
 		if h.Rejected {
 			keep = rejectedRetention
 		}
 		if now.Sub(h.LastSeen) > keep {
-			delete(s.Held, addr)
+			delete(s.Held, id)
 		}
 	}
 	return
@@ -432,6 +499,8 @@ func (s *PinStore) List() (pins []Pin, held []HeldChange) {
 		held = append(held, *h)
 	}
 	slices.SortFunc(pins, func(a, b Pin) int { return strings.Compare(a.Name+a.Address, b.Name+b.Address) })
-	slices.SortFunc(held, func(a, b HeldChange) int { return strings.Compare(a.Name+a.Address, b.Name+b.Address) })
+	slices.SortFunc(held, func(a, b HeldChange) int {
+		return strings.Compare(a.Name+" "+a.id(), b.Name+" "+b.id())
+	})
 	return
 }

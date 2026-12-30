@@ -308,8 +308,8 @@ func ParseFlags() *Flags {
 	flag.BoolVar(&f.Refresh, "refresh", false, "Refresh remailer stats files")
 	// Key pinning
 	flag.BoolVar(&f.Pins, "pins", false, "List the pinned remailer keys and held changes")
-	flag.StringVar(&f.PinAccept, "pin-accept", "", "Accept a remailer's held key, name or address change now")
-	flag.StringVar(&f.PinReject, "pin-reject", "", "Keep a remailer's pinned key, name and address; don't accept its held change")
+	flag.StringVar(&f.PinAccept, "pin-accept", "", "Accept a remailer's held key, name or address change now, given by its key ID")
+	flag.StringVar(&f.PinReject, "pin-reject", "", "Refuse a remailer's held change, given by its key ID; keep the pinned key, name and address")
 
 	flag.Parse()
 	// The message file, or recipient and message file, for client mode
