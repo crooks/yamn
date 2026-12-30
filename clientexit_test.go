@@ -177,20 +177,6 @@ func TestParseChain(t *testing.T) {
 	}
 }
 
-// TestClientChainWithSpaces sends a message with --chain "*, exit".
-func TestClientChainWithSpaces(t *testing.T) {
-	_, exits := setupRandomExits(t)
-	cfg.Urls.Fetch = false
-	cfg.Files.Pooldir = t.TempDir()
-	flag.Chain = "*, " + exits[0].name
-	flag.Copies = 1
-	clientExitMessage(t, "To: alice@example.invalid\n\nHello\n")
-	mixprep()
-	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
-		t.Errorf("Chain with a space: %d packets pooled, want 1", n)
-	}
-}
-
 type failReader struct{}
 
 func (failReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
@@ -208,5 +194,19 @@ func TestClientBodyReadError(t *testing.T) {
 	out, _, err := clientExitChild(t, "TestClientBodyReadError")
 	if err == nil || !strings.Contains(out, "Error reading message") {
 		t.Errorf("Body read error: want exit status 1 with error message, got %v\n%s", err, out)
+	}
+}
+
+// TestClientChainWithSpaces sends a message with --chain "*, exit".
+func TestClientChainWithSpaces(t *testing.T) {
+	_, exits := setupRandomExits(t)
+	cfg.Urls.Fetch = false
+	cfg.Files.Pooldir = t.TempDir()
+	flag.Chain = "*, " + exits[0].name
+	flag.Copies = 1
+	clientExitMessage(t, "To: alice@example.invalid\n\nHello\n")
+	mixprep()
+	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
+		t.Errorf("Chain with a space: %d packets pooled, want 1", n)
 	}
 }
