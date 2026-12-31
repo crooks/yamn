@@ -248,12 +248,42 @@ func TestAddressLogLines(t *testing.T) {
 	if n := bytes.Count(buf.Bytes(), []byte("\n")); n > 10 {
 		t.Errorf("%d log lines for one message:\n%.2000s", n, buf)
 	}
-	// Such a list takes many times its size in memory.
-	file = writePoolMessage(t, "To: a@example.invalid"+strings.Repeat(",a@b_c", 11000)+"\n")
-	if emailPoolFile(filepath.Base(file)); len(server.rcpts) != 1 {
-		t.Errorf("recipients tried: %q", server.rcpts)
+}
+
+// TestHeaderLimit checks that a message with very long headers is dropped
+// before they are parsed, which takes many times their size in memory, whichever
+// headers they are.
+func TestHeaderLimit(t *testing.T) {
+	server := setupMXDelivery(t, nil)
+	var many strings.Builder
+	for i := range 5000 {
+		fmt.Fprintf(&many, "Content-%d: x\n", i)
 	}
-	if _, err := os.Stat(file); err == nil {
-		t.Error("the message with 66 kB of addresses is still there")
+	for name, tt := range map[string]struct {
+		header string
+		sent   bool
+	}{
+		"To":        {"To: a@example.invalid" + strings.Repeat(",a@b_c", 11000) + "\n", false},
+		"From":      {"To: a@example.invalid\nFrom: " + strings.Repeat("a@b.c,", 11000) + "a@b.c\n", false},
+		"different": {"To: a@example.invalid\n" + many.String(), false},
+		"long body": {"To: a@example.invalid\n\n" + strings.Repeat("a line of the body\n", 5000), true},
+	} {
+		server.mu.Lock()
+		server.rcpts = nil
+		server.mu.Unlock()
+		buf := logAt(t, log.InfoLevel)
+		file := writePoolMessage(t, tt.header)
+		if emailPoolFile(filepath.Base(file)) {
+			t.Errorf("%s: the message is to be tried again", name)
+		}
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("%s: the message is still there", name)
+		}
+		if got := rcptCount(server) == 1; got != tt.sent {
+			t.Errorf("%s: sent %v, want %v", name, got, tt.sent)
+		}
+		if n := bytes.Count(buf.Bytes(), []byte("\n")); n > 2 {
+			t.Errorf("%s: %d log lines:\n%.1000s", name, n, buf)
+		}
 	}
 }

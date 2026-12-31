@@ -127,17 +127,19 @@ func headToAddy(h mail.Header, header string) (addys []string) {
 	return
 }
 
-// maxAddressBytes is how long To, Cc and Bcc can be together: far more than
-// max_recipients addresses need, and parsing takes many times that in memory.
-const maxAddressBytes = 64 << 10
+// maxHeaderBytes is how long the headers of a message can be together: far
+// more than any mail needs, and parsing takes many times that in memory.
+const maxHeaderBytes = 64 << 10
 
-func addressBytes(h mail.Header) (n int) {
-	for _, k := range []string{"To", "Cc", "Bcc"} {
-		for _, v := range h[k] {
-			n += len(v)
+// headerLen returns the length of a message's headers.
+func headerLen(message []byte) int {
+	n := len(message)
+	for _, end := range []string{"\n\n", "\n\r\n"} {
+		if i := bytes.Index(message, []byte(end)); i >= 0 {
+			n = min(n, i)
 		}
 	}
-	return
+	return n
 }
 
 // namesRecipient reports whether a To, Cc or Bcc header names anyone, be it
@@ -661,7 +663,11 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	}
 
 	// The message follows the internal header line.
-	msg, err := mail.ReadMessage(bytes.NewReader(stripInternalHeader(content)))
+	message := stripInternalHeader(content)
+	if n := headerLen(message); n > maxHeaderBytes {
+		return true, safeErrorf("%s: its headers have %d bytes, more than %d", filename, n, maxHeaderBytes)
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(message))
 	if err != nil {
 		// The parser's error can quote a header line, a recipient's.
 		log.Errorf("%s: the message can't be parsed, dropping it", filename)
@@ -676,9 +682,6 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 		delFlag = true
 		return
 	}
-	if n := addressBytes(msg.Header); n > maxAddressBytes {
-		return true, safeErrorf("%s: To, Cc and Bcc have %d bytes, more than %d", filename, n, maxAddressBytes)
-	}
 	// The sender can't set internal headers.
 	delete(msg.Header, "Yamn-Pooled-Date")
 
@@ -688,7 +691,7 @@ func mailPoolFile(filename string) (delFlag bool, err error) {
 	if flag.Remailer {
 		// Each try has the same one, so that a mail2news gateway that gets a
 		// message twice, because its reply was lost, posts it once.
-		msg.Header["Message-Id"] = []string{poolMessageID(filename, stripInternalHeader(content))}
+		msg.Header["Message-Id"] = []string{poolMessageID(filename, message)}
 	}
 	msg.Header["From"] = parseFrom(msg.Header)
 	sendTo := headToAddy(msg.Header, "To")
