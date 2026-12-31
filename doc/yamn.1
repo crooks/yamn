@@ -93,6 +93,10 @@ A random node is never a remailer used within
 .B stats.distance
 hops of it, including the named ones.
 If multiple copies are specified, all copies must share a common exit remailer.
+A middle remailer as the last hop only forwards single-packet messages to a
+random exit; messages of more than one chunk require an exit remailer (or
+.BR * )
+as the last hop.
 .TP
 .B "-m, --mail"
 Operate in client mode and inject a plain-text message into the Yamn pool.
@@ -145,7 +149,10 @@ Read an incoming mail from STDIN and store it in the remailer's Maildir, as an
 MTA would deliver it.  STDIN may also hold an mbox of several mails, such as
 the output of
 .BR --stdout ,
-which is split into one Maildir message per mail.
+which is split into one Maildir message per mail.  If reading STDIN or storing
+the mail (or part of an mbox) fails, yamn exits with status 75
+.RB ( EX_TEMPFAIL )
+so the MTA retries instead of bouncing.
 .TP
 .B "--refresh"
 Download the public keyring and statistics now (from
@@ -188,6 +195,10 @@ a pool at a time (it locks
 if another one, such as a remailer started with
 .BR --daemon ,
 is sending, nothing is flushed.
+With
+.B "remailer.daemon: true"
+in the config yamn only warns and leaves the pool to the daemon, as flushing it
+would undo the mixing.
 .TP
 .B "--stdout"
 Write the encrypted mails to STDOUT instead of storing them in the Pool, so
@@ -229,6 +240,13 @@ that can't be built, no To, Cc or Bcc address, or more than two arguments.
 Every chunk and copy is encrypted before the first one is pooled, so after
 an error nothing of the message is sent.  A dummy message that can't be
 built only gives a warning.
+.PP
+With
+.BR -R / --read-mail ,
+yamn exits with 0 when all mail was stored, with 75
+.RB ( EX_TEMPFAIL )
+when reading STDIN or storing any mail in the Maildir fails (including part
+of an mbox), and with 1 on configuration or startup errors.
 .SH RUNNING YAMN
 yamn refuses to run as root, and on Windows as an administrator (run as
 administrator, as SYSTEM, or with UAC off), and exits with 1; only
@@ -483,7 +501,8 @@ is at most
 .B stats.stale_hours
 old.  They must come from as many pingers as a key; if fewer fresh ones list
 the remailer, older ones fill in, newest first, and without enough of them the
-remailer gets no statistics (so it isn't chosen at random).  Statistics dated
+remailer gets no statistics (so it isn't chosen at random, unless a remailer
+finds no other and drops its limits for a dummy or a random hop).  Statistics dated
 more than an hour in the future aren't used.  The merged file carries the
 oldest Generated time used.
 If every pinger's statistics are older than that, yamn warns.
@@ -519,7 +538,13 @@ With
 .B "urls.key_pinning: hold"
 (the default), the remailer isn't used while such a change is held: it isn't
 chosen at random, a chain that names it fails, and yamn warns (a remailer
-once a day).  If the keyring still lists the remembered key, that one is
+once a day).  A middle remailer still forwards already-encrypted packets to a
+held or expired next hop listed in the keyring, as forwarding doesn't use its
+key.  (A keyring merged from
+.B urls.pingers
+doesn't list expired keys unless
+.B stats.use_expired
+is set.)  If the keyring still lists the remembered key, that one is
 used.  The change is accepted after 24 hours if it was seen again at least
 30 minutes after it first appeared and the remembered key or name hasn't
 come back since: while the real remailer still answers the pingers, they

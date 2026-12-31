@@ -48,7 +48,11 @@ func wwwMain(args []string) {
 		}
 		log.Printf("serving %s at %s", target, path)
 	}
-	_, port, err := net.SplitHostPort(*listen)
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(ln.Addr().String())
 	if err != nil {
 		log.Fatalf("-listen %s: %v", *listen, err)
 	}
@@ -68,10 +72,6 @@ func wwwMain(args []string) {
 				time.Sleep(statsEvery)
 			}
 		}()
-	}
-	ln, err := net.Listen("tcp", *listen)
-	if err != nil {
-		log.Fatal(err)
 	}
 	log.Printf("www listening on %s", ln.Addr())
 	log.Fatal(serveWWW(ln, al, mux))

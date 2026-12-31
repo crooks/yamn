@@ -137,13 +137,17 @@ func (l *replyLimiter) rollover() {
 
 // mailboxSlot returns the hash of the first of addr's mailbox slots not used
 // today, and false when all maxPerMailbox are.  The mailbox is the address
-// with the +tag of its local part removed; the NUL bytes keep slot strings
-// apart from addresses (validRecipient refuses NUL).  The caller holds l.mu.
+// with the +tag of its local part removed and any .onion subdomain folded to
+// its base .onion host; the NUL bytes keep slot strings apart from addresses
+// (validRecipient refuses NUL).  The caller holds l.mu.
 func (l *replyLimiter) mailboxSlot(addr string) (uint64, bool) {
 	at := strings.LastIndexByte(addr, '@')
-	local, domain := addr[:max(at, 0)], addr[at+1:]
+	local, domain := addr[:max(at, 0)], strings.ToLower(addr[at+1:])
 	if plus := strings.IndexByte(local, '+'); plus >= 0 {
 		local = local[:plus]
+	}
+	if base, ok := onionBase(domain); ok {
+		domain = base
 	}
 	for i := 0; i < maxPerMailbox; i++ {
 		h := l.hash(fmt.Sprintf("\x00%s@%s\x00%d", local, domain, i))

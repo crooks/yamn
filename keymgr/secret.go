@@ -363,8 +363,20 @@ func (s *Secring) CheckAdvertised() (keyidstr string, err error) {
 		err = fmt.Errorf("%s advertises keyid %s, which is not in the secret keyring", s.pubkeyFile, keyidstr)
 		return
 	}
+	if fromLastMidnight, _ := midnights(key.from); time.Now().UTC().Before(fromLastMidnight) {
+		err = fmt.Errorf("%s advertises keyid %s, which is not valid until %s",
+			s.pubkeyFile, keyidstr, key.from.UTC().Format(date_format))
+		return
+	}
 	if _, untilNextMidnight := midnights(key.until); time.Now().After(untilNextMidnight) {
 		err = fmt.Errorf("%s advertises keyid %s, which expired on %s",
+			s.pubkeyFile, keyidstr, key.until.UTC().Format(date_format))
+		return
+	}
+	// As in Purge: time for a new key, also while another one is active.
+	expiring := key.until.Add(time.Duration(-expiringDays) * time.Hour)
+	if _, expiringNextMidnight := midnights(expiring); time.Now().After(expiringNextMidnight) {
+		err = fmt.Errorf("%s advertises keyid %s, which expires on %s",
 			s.pubkeyFile, keyidstr, key.until.UTC().Format(date_format))
 		return
 	}
@@ -456,6 +468,10 @@ func (s *Secring) Purge() (active, expiring, expired, purged int) {
 		keydata.WriteString("-----End Mixmaster Secret Key-----\n\n")
 		// Key dates on keyrings are in days so a we use nextMidnight
 		// so that keys remain valid throughout their whole last day.
+		fromLastMidnight, _ := midnights(m.from)
+		if now.Before(fromLastMidnight) {
+			continue
+		}
 		_, untilNextMidnight := midnights(m.until)
 		expiringThreshold := m.until.Add(expirePeriod)
 		_, expiringNextMidnight := midnights(expiringThreshold)
@@ -522,11 +538,10 @@ func writeFileSync(filename string, data []byte) (err error) {
 }
 
 // ImportSecring reads a YAML secring.mix file into memory
-func (s *Secring) ImportSecring() (err error) {
-	var f *os.File
-	f, err = os.Open(s.secringFile)
+func (s *Secring) ImportSecring() error {
+	f, err := os.Open(s.secringFile)
 	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
@@ -560,8 +575,9 @@ func (s *Secring) ImportSecring() (err error) {
 		case 1:
 			// Valid-from date
 			if date, ok := strings.CutPrefix(line, "Created: "); ok {
-				valid, err = time.Parse(date_format, date)
-				if err != nil {
+				var perr error
+				valid, perr = time.Parse(date_format, date)
+				if perr != nil {
 					fmt.Fprintln(
 						os.Stderr,
 						"Malformed Created date",
@@ -577,22 +593,14 @@ func (s *Secring) ImportSecring() (err error) {
 				key_phase = 0
 				continue
 			}
-			if valid.After(now) {
-				// Key is not yet valid
-				fmt.Fprintln(
-					os.Stderr,
-					"Key is not valid yet",
-				)
-				key_phase = 0
-				continue
-			}
 			sec.from = valid
 			key_phase = 2
 		case 2:
 			// Expire date
 			if date, ok := strings.CutPrefix(line, "Expires: "); ok {
-				expire, err = time.Parse(date_format, date)
-				if err != nil {
+				var perr error
+				expire, perr = time.Parse(date_format, date)
+				if perr != nil {
 					fmt.Fprintln(
 						os.Stderr,
 						"Malformed Expires date",
@@ -619,11 +627,10 @@ func (s *Secring) ImportSecring() (err error) {
 				key_phase = 0
 				continue
 			}
-			var keyid []byte
-			keyid, err = hex.DecodeString(line)
-			if err != nil {
+			keyid, perr := hex.DecodeString(line)
+			if perr != nil {
 				// Non hex keyid
-				fmt.Fprintln(os.Stderr, err)
+				fmt.Fprintln(os.Stderr, perr)
 				key_phase = 0
 				continue
 			}
@@ -634,10 +641,11 @@ func (s *Secring) ImportSecring() (err error) {
 			key_phase = 4
 		case 4:
 			// Expecting Private key
-			skdata, err = hex.DecodeString(line)
-			if err != nil {
+			var perr error
+			skdata, perr = hex.DecodeString(line)
+			if perr != nil {
 				// Non hex Private key
-				fmt.Fprintln(os.Stderr, err)
+				fmt.Fprintln(os.Stderr, perr)
 				key_phase = 0
 				continue
 			}
@@ -657,5 +665,5 @@ func (s *Secring) ImportSecring() (err error) {
 			}
 		} // End of switch
 	} // End of file lines loop
-	return
+	return scanner.Err()
 }

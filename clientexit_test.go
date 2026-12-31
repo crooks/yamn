@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"net/mail"
 	"os"
 	"os/exec"
@@ -175,6 +177,26 @@ func TestParseChain(t *testing.T) {
 	}
 }
 
+type failReader struct{}
+
+func (failReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+// TestClientBodyReadError checks that a read error while reading the message
+// body ends the client with exit status 1 instead of sending a truncated
+// message.
+func TestClientBodyReadError(t *testing.T) {
+	if os.Getenv("YAMN_EXIT_CHILD") != "" {
+		setupTestConfig(t)
+		r := io.MultiReader(strings.NewReader("To: alice@example.invalid\n\nfirst part"), failReader{})
+		_ = readMessage(r, "test")
+		os.Exit(0)
+	}
+	out, _, err := clientExitChild(t, "TestClientBodyReadError")
+	if err == nil || !strings.Contains(out, "Error reading message") {
+		t.Errorf("Body read error: want exit status 1 with error message, got %v\n%s", err, out)
+	}
+}
+
 // TestClientChainWithSpaces sends a message with --chain "*, exit".
 func TestClientChainWithSpaces(t *testing.T) {
 	_, exits := setupRandomExits(t)
@@ -186,5 +208,36 @@ func TestClientChainWithSpaces(t *testing.T) {
 	mixprep()
 	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
 		t.Errorf("Chain with a space: %d packets pooled, want 1", n)
+	}
+}
+
+// TestClientNamedMiddleMultiChunk checks that a multi-chunk message whose
+// last hop is a named middle remailer is refused before anything is pooled,
+// while a single-chunk message to the same middle remailer is still pooled.
+func TestClientNamedMiddleMultiChunk(t *testing.T) {
+	if dir := os.Getenv("YAMN_EXIT_CHILD"); dir != "" {
+		middle, _ := setupRandomExits(t)
+		cfg.Urls.Fetch = false
+		cfg.Files.Pooldir = dir
+		flag.Chain = middle.name
+		flag.Copies = 1
+		clientExitMessage(t, "To: alice@example.invalid\n\n"+strings.Repeat("x", maxFragLength))
+		mixprep()
+		os.Exit(0)
+	}
+	out, pooled, err := clientExitChild(t, "TestClientNamedMiddleMultiChunk")
+	if err == nil || pooled != 0 || !strings.Contains(out, "middle") {
+		t.Errorf("Multi-chunk to named middle: want exit status 1, nothing pooled and hop named, got %v, %d pooled\n%s", err, pooled, out)
+	}
+
+	middle, _ := setupRandomExits(t)
+	cfg.Urls.Fetch = false
+	cfg.Files.Pooldir = t.TempDir()
+	flag.Chain = middle.name
+	flag.Copies = 1
+	clientExitMessage(t, "To: alice@example.invalid\n\nshort\n")
+	mixprep()
+	if n := len(poolFiles(t, cfg.Files.Pooldir, "m")); n != 1 {
+		t.Errorf("Single chunk to named middle: %d packets pooled, want 1", n)
 	}
 }

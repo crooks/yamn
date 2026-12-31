@@ -35,7 +35,10 @@ func loopServer() (err error) {
 	if err := importPubring(); err != nil {
 		log.Warnf("Importing %s: %s", cfg.Files.Pubring, err)
 	}
-	secret.ImportSecring()
+	if err := secret.ImportSecring(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Errorf("Importing %s: %s", cfg.Files.Secring, err)
+		os.Exit(1)
+	}
 	// Tell the secret keyring some basic info about this remailer
 	secret.SetName(cfg.Remailer.Name)
 	secret.SetAddress(cfg.Remailer.Address)
@@ -118,9 +121,7 @@ func loopServer() (err error) {
 			log.Info("Performing midnight events")
 			// Remove expired keys from memory and rewrite a
 			// secring file without expired keys.
-			if purgeSecring(secret) == 0 {
-				generateKeypair(secret)
-			}
+			ensureKey(secret)
 			// Expire entries in the ID Log
 			idLogExpire()
 			// Expire entries in the chunker
@@ -240,20 +241,29 @@ func reopenDBs() error {
 	return nil
 }
 
-// startupKeys runs a key purge and makes sure key.txt advertises a usable
-// key, generating a new one if needed.
-func startupKeys(secret *keymgr.Secring) {
+// ensureKey runs a key purge and generates a new key if none is active or
+// key.txt doesn't advertise a usable one.  It reports whether it did.
+func ensureKey(secret *keymgr.Secring) bool {
 	if purgeSecring(secret) == 0 {
 		// If there are zero active keys, generate a new one.
 		generateKeypair(secret)
-		return
+		return true
 	}
 	// key.txt can advertise a key the remailer can't decrypt: after a
 	// crash while generating it, a restore of mismatched files, or a key
-	// created with the clock ahead (not valid yet, so not imported).
+	// generated while the clock was wrong (not valid yet, or expired).
 	if _, err := secret.CheckAdvertised(); err != nil {
 		log.Warnf("%s. Generating a new key.", err)
 		generateKeypair(secret)
+		return true
+	}
+	return false
+}
+
+// startupKeys makes sure key.txt advertises a usable key with the current
+// settings.
+func startupKeys(secret *keymgr.Secring) {
+	if ensureKey(secret) {
 		return
 	}
 	/*
@@ -492,7 +502,7 @@ func checkNextHop(addr string) error {
 	if !strings.Contains(addr, "@") {
 		return fmt.Errorf("next hop is not an email address: %q", addr)
 	}
-	if _, err := Pubring.Get(addr); err != nil {
+	if !Pubring.Known(addr) {
 		return fmt.Errorf("next hop is not a known remailer: %s", addr)
 	}
 	return nil

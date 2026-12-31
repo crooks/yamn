@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,4 +79,51 @@ func TestCollectKeys(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(empty, "pubring.mix")); err == nil {
 		t.Error("an empty pubring.mix was written")
 	}
+}
+
+// TestWWWCollectSelf checks that tnode www binds its listening socket before
+// starting the collector, so a hub collecting its own /key.txt succeeds on
+// startup.
+func TestWWWCollectSelf(t *testing.T) {
+	if dir := os.Getenv("TNODE_WWW_DIR"); dir != "" {
+		wwwMain([]string{
+			"-listen", "127.0.0.1:0",
+			"-nodes", filepath.Join(dir, "nodes.txt"),
+			"-serve", "/key.txt=" + filepath.Join(dir, "key.txt"),
+			"-serve", "/=" + filepath.Join(dir, "www"),
+			"-collect", filepath.Join(dir, "www"),
+			"-mlist2", filepath.Join(dir, "www"),
+		})
+		os.Exit(0)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "key.txt"), []byte(testKey("11101", "E", 1)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nodes.txt"), []byte("11101 127.0.0.1:2525 exit,hub\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	wwwDir := filepath.Join(dir, "www")
+	if err := os.MkdirAll(wwwDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWWWCollectSelf$")
+	cmd.Env = append(os.Environ(), "TNODE_WWW_DIR="+dir)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pub, perr := os.ReadFile(filepath.Join(wwwDir, "pubring.mix"))
+		stats, serr := os.ReadFile(filepath.Join(wwwDir, "mlist2.txt"))
+		if perr == nil && serr == nil && strings.Contains(string(pub), "11101") && strings.Contains(string(stats), "11101") {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("hub did not collect its own key into pubring.mix and mlist2.txt")
 }
